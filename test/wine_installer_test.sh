@@ -7,7 +7,7 @@ set -u
 OLD=$(readlink -f "$1"); NEW=$(readlink -f "$2")
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 W=${WINE:-/home/claude/dl/x/wine/wine-11.0-amd64-wow64/bin/wine}
-WS="${W%/wine}/wineserver"
+WS=${WINESERVER:-"${W%/wine}/wineserver"}
 [ -n "${DISPLAY:-}" ] || { Xvfb :77 -screen 0 1024x768x24 >/dev/null 2>&1 & sleep 2; export DISPLAY=:77; }
 # Mono · Gecko 설치 창이 뜨면 멈추므로 끔. 새 접두사는 처음 한 번 1~2분
 export WINEPREFIX=${WINEPREFIX:-/tmp/wpfx2} WINEDEBUG=-all WINEDLLOVERRIDES="mscoree=;mshtml=;winemenubuilder.exe="

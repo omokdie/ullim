@@ -7,6 +7,7 @@
 nsProcess: 위키의 nsProcess.zip(1.7)에는 ANSI 판만 들어 있어(유니코드 설치 프로그램에서는 "Ullim.exe" 를 "U" 로 읽음),
   유니코드판이 없으면 지난 릴리스의 설치 파일 안에 든 것(1.3.1 까지 쓴 4608바이트 유니코드판)을 꺼내 쓴다.
 """
+import hashlib
 import lzma
 import os
 import shutil
@@ -61,9 +62,13 @@ def imports(path):
     return names
 
 
+# 정해진 영문 DLL 이름만 받는 함수라 유니코드 플러그인도 흔히 A 판을 씀 (1.3.1 의 WinShell 도 LoadLibraryA 하나뿐)
+NEUTRAL = {'LoadLibraryA', 'GetModuleHandleA'}
+
+
 def charset(path):
-    """'unicode' · 'ansi' · '?' — 문자열을 다루는 윈도우 함수의 W/A 판으로 가린다"""
-    names = imports(path)
+    """'unicode' · 'ansi' · '?' — 문자열을 다루는 윈도우 함수의 W/A 판으로 가린다 ('?' = 가릴 수 없음, 막지 않음)"""
+    names = imports(path) - NEUTRAL
     w = {n for n in names if n.endswith('W') and n[:-1] + 'A' not in names}
     a = {n for n in names if n.endswith('A')} | {n for n in names if n in ('Process32First', 'Process32Next', 'Module32First', 'Module32Next')}
     return ('unicode' if w and not a else 'ansi' if a and not w else '?'), sorted(w)[:6], sorted(a)[:6]
@@ -86,7 +91,8 @@ def pick(root, name, unicode_alias=None):
         sys.exit(f'{name}: 32비트 DLL 을 찾지 못했어요')
     found.sort(reverse=True)
     cs = charset(found[0][2])
-    print(f'{name} <- {found[0][1]}  {cs}  (후보: {", ".join(r for _, r, _ in found)})')
+    sha = hashlib.sha256(open(found[0][2], 'rb').read()).hexdigest()
+    print(f'{name} <- {found[0][1]}  {cs}  sha256 {sha[:16]}  (후보: {", ".join(r for _, r, _ in found)})')
     if cs[0] == 'ansi':
         sys.exit(f'{name}: ANSI 판이에요 — 유니코드 설치 프로그램에서는 글자를 잘못 읽어요')
     return found[0][2]
@@ -134,7 +140,7 @@ def main():
             sys.exit('지난 설치 파일에서도 nsProcess 를 찾지 못했어요')
         open(out, 'wb').write(blob)
         cs = charset(out)
-        print(f'nsProcess.dll <- {os.path.basename(prev)} ({len(blob)} 바이트)  {cs}')
+        print(f'nsProcess.dll <- {os.path.basename(prev)} ({len(blob)} 바이트)  {cs}  sha256 {hashlib.sha256(blob).hexdigest()[:16]}')
         if cs[0] == 'ansi' or machine(out) != 0x14c:
             sys.exit('꺼낸 nsProcess 도 유니코드 32비트가 아니에요')
     shutil.copyfile(pick(src, 'WinShell.dll'), os.path.join(dst, 'WinShell.dll'))

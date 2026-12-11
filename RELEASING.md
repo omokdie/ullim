@@ -11,10 +11,36 @@
 | `web/js/app.js` | `const VERSION` — 설정 화면 표시, 가사 의견의 앱 버전 |
 | `build/pe_patch.py` | `FileVersion` · `ProductVersion` · `numeric=(주, 부, 수, 0)` |
 | `build/installer/ullim.nsi` | `!define VERSION`, `VIProductVersion` |
-| `build/build_installer.sh` | 결과 파일 이름 `Ullim-Setup-<버전>.exe` |
-| `build/build_android.sh` | `VER=`, `--version-code` (**매번 1씩 올림** — 안 올리면 업데이트 설치가 안 됨) |
+| `build/build_android.sh` | `VER=`, `VC=` (versionCode — **매번 1씩 올림**, 안 올리면 업데이트 설치가 안 됨) |
 
-## 빌드
+(`build/build_installer.sh` 는 1.3.2 부터 `desktop/package.json` 에서 버전을 읽음.)
+
+## GitHub Actions 로 빌드 · 릴리스 (1.3.2 부터 — 작업 환경에 안드로이드 SDK · NSIS · Electron 이 없어도 됨)
+
+서명 키는 GitHub 에 올리지 않는다. Actions 는 **서명 안 한** APK 와 설치 파일을 **초안**(draft) 릴리스에 붙이고,
+서명은 키가 있는 곳에서 해 브랜치로 올린다.
+
+1. 버전을 올린 커밋을 `build/<버전>` 브랜치로 push → **설치 파일 빌드** (`.github/workflows/build.yml`, 약 6분)
+   - `v<버전>` 초안 릴리스(대상 = 그 커밋)에 `Ullim-<버전>-unsigned.apk` · `Ullim-Setup-<버전>.exe` · `ffmpeg-n7.1.1-source.tar.xz`(지난 릴리스의 것)
+   - 설치 프로그램은 wine 으로 '지난 버전 위에 /S 덮어 설치 → 제거'까지 시험(`test/wine_installer_test.sh`). nsProcess 유니코드판은 지난 설치 파일에서 꺼냄
+     (위키의 nsProcess.zip 1.7 은 ANSI 판뿐 — `build/pick_nsis_plugins.py`)
+   - 같은 브랜치에 코드를 다시 push 하면 다시 빌드해 초안의 파일을 바꾼다 (`ci/` 만 바꾼 push 는 빌드하지 않음)
+2. 서명 안 한 APK 를 받아 서명 (안드로이드 SDK 없이 — 구글 apksig, v2):
+   ```bash
+   gh api repos/omokdie/ullim/releases --jq '.[] | select(.tag_name=="v<버전>") | .assets[] | {id,name}'   # 초안은 API 로만 보임
+   gh api -H "Accept: application/octet-stream" repos/omokdie/ullim/releases/assets/<id> > /tmp/u.apk
+   curl -fsSLO https://repo1.maven.org/maven2/com/android/tools/build/apksig/2.3.0/apksig-2.3.0.jar
+   java --add-exports java.base/sun.security.x509=ALL-UNNAMED --add-exports java.base/sun.security.pkcs=ALL-UNNAMED \
+     -cp apksig-2.3.0.jar build/ApkSign.java android/keystore/ullim-release.jks android/keystore/keystore.properties /tmp/u.apk ci/Ullim-<버전>.apk
+   ```
+   찍힌 인증서 SHA-256 이 아래 지문과 같은지 확인.
+3. `ci/Ullim-<버전>.apk` 와 `ci/release.md`(첫 줄 `# 제목`, 본문의 `{SHA_EXE}` · `{SHA_APK}` 는 자동으로 채워짐)를 **코드와 다른 커밋**으로 push
+   → **릴리스** 워크플로(`release.yml` · `build/ci_release.py`)가 지문 · versionCode · 서명 안 한 APK 와 같은 내용인지 확인하고 초안에 붙임.
+4. (확인을 받은 뒤) `ci/PUBLISH` 파일을 더해 push → 초안을 공개(태그 `v<버전>` 이 빌드한 커밋에 생김).
+5. main 을 코드 커밋으로 앞당김: `git push origin <코드 커밋>:main` (`ci/` 커밋은 main 에 넣지 않음).
+6. 아래 '릴리스' 4단계(update/latest.json) — 받은 설치 파일 · APK 를 `dist/` 에 두고 `VERSION_CODE=<VC> python3 build/make_update_manifest.py …`.
+
+## 빌드 (작업 환경에서 직접 — 도구가 있을 때)
 
 ```bash
 python3 build/make_icons.py      # (로고를 바꿀 때만) 모든 아이콘 다시 그리기 — --preview 로 미리 보기
@@ -62,6 +88,8 @@ python3 .github/scripts/lyrics_feedback.py selftest
 python3 test/lyrics_bot_test.py                # 가사 봇 전체 흐름 (가짜 GitHub · LRCLIB · ntfy)
 python3 test/android_bridge.py                 # 안드로이드 연결층 흉내
 python3 test/android_update_test.py            # 안드로이드 자동 업데이트 (JS 쪽: 받기 · [설치] · '이 출처 허용' · 결과 · 끄기)
+python3 test/stability_test.py                 # 재생 안정성: 휴대폰 출력 버퍼 0.15초 · 끊김 진단 · 바깥 멈춤 · 엔진 감시 · 화면 엔진이 죽은 뒤 이어 재생 · 끊김 방지 설정
+sudo python3 test/bg_starve_test.py            # (선택) CPU 를 빼앗길 때 출력 버퍼별 끊김(언더런) 비교 — root 필요, --burst=80 --lat=playback,0.15
 xvfb-run -a node test/electron_test.js <electron> build/desktop-app       # 실제 Electron (리눅스 빌드)
 xvfb-run -a node test/electron_ipc_test.js <electron> build/desktop-app   # 가사 의견 · 공용 목록 IPC
 xvfb-run -a node test/electron_playlist_test.js <electron> build/desktop-app /tmp/pltest   # M3U 내보내기 · 가져오기
