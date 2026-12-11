@@ -11,17 +11,22 @@ WS=${WINESERVER:-"${W%/wine}/wineserver"}
 [ -n "${DISPLAY:-}" ] || { Xvfb :77 -screen 0 1024x768x24 >/dev/null 2>&1 & sleep 2; export DISPLAY=:77; }
 # Mono · Gecko 설치 창이 뜨면 멈추므로 끔. 새 접두사는 처음 한 번 1~2분
 export WINEPREFIX=${WINEPREFIX:-/tmp/wpfx2} WINEDEBUG=-all WINEDLLOVERRIDES="mscoree=;mshtml=;winemenubuilder.exe="
-[ -d "$WINEPREFIX/drive_c/windows/syswow64" ] || { "$W" wineboot -i >/dev/null 2>&1; "$WS" -w; }
+LOG=${TMPDIR:-/tmp}/wine-test-$$; mkdir -p "$LOG"
+show() { echo "--- $1 (끝 40줄)"; tail -40 "$LOG/$1.log"; }
+if [ ! -d "$WINEPREFIX/drive_c/windows/syswow64" ]; then
+  WINEDEBUG=err+all "$W" wineboot -i > "$LOG/wineboot.log" 2>&1; echo "wineboot: $?"; "$WS" -w
+  [ -f "$WINEPREFIX/user.reg" ] || { echo "FAIL: wine 접두사를 만들지 못함 ($WINEPREFIX)"; show wineboot; ls -la "$WINEPREFIX" 2>&1 | head; exit 1; }
+fi
 U=$(ls -d "$WINEPREFIX"/drive_c/users/*/AppData/Local | head -1)
 D="$U/Programs/Ullim"
 fail=0; bad() { echo "FAIL: $*"; fail=1; }
 reg() { grep -a -A16 'Uninstall\\\\Ullim\]' "$WINEPREFIX/user.reg" | grep -E "\"$1\"" | head -1; }
 
-"$W" "$OLD" /S >/dev/null 2>&1; "$WS" -w
-[ -f "$D/Ullim.exe" ] || bad "old install"
+"$W" "$OLD" /S > "$LOG/old.log" 2>&1; echo "old /S: $?"; "$WS" -w
+[ -f "$D/Ullim.exe" ] || { bad "old install"; show old; }
 echo "old: $(reg DisplayVersion) $(reg EstimatedSize)"
 
-"$W" "$NEW" /S >/dev/null 2>&1; "$WS" -w
+"$W" "$NEW" /S > "$LOG/new.log" 2>&1; echo "new /S: $?"; "$WS" -w
 echo "new: $(reg DisplayVersion) $(reg EstimatedSize)"
 for f in dxcompiler.dll dxil.dll vk_swiftshader.dll vk_swiftshader_icd.json vulkan-1.dll; do [ -e "$D/$f" ] && bad "left $f"; done
 [ "$(ls "$D/locales" | tr '\n' ' ')" = "en-US.pak ko.pak " ] || bad "locales: $(ls "$D/locales")"

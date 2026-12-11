@@ -110,6 +110,7 @@ jobs:
           sudo apt-get install -y -qq --no-install-recommends wine wine64 wine32:i386 xvfb > /dev/null   # /usr/bin/wine · wineserver 는 wine 꾸러미
           wine --version
           ls -la /usr/bin/wineserver /usr/lib/wine/wineserver* 2>/dev/null || true
+          dpkg -l 'wine*' 'libwine*' | grep '^ii' | awk '{print $2, $3}'
       - name: 설치 프로그램 시험 — 지난 버전 위에 /S 덮어 설치(자동 업데이트) · 빠진 부품 · 크기 기록 · 제거
         if: steps.wine.outcome == 'success'
         run: |
