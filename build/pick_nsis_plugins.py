@@ -23,6 +23,50 @@ def machine(path):
     return struct.unpack_from('<H', pe, 4)[0] if pe[:4] == b'PE\0\0' else None
 
 
+def imports(path):
+    """PE32 DLL 이 가져다 쓰는 함수 이름들 (유니코드판인지 보려고: Process32FirstW · lstrcmpiW … 는 유니코드, 끝에 W 가 없거나 A 면 ANSI)"""
+    d = open(path, 'rb').read()
+    pe = struct.unpack_from('<I', d, 0x3c)[0]
+    nsec, optsize = struct.unpack_from('<H', d, pe + 6)[0], struct.unpack_from('<H', d, pe + 20)[0]
+    opt = pe + 24
+    if struct.unpack_from('<H', d, opt)[0] != 0x10b:
+        return set()
+    imp_rva = struct.unpack_from('<I', d, opt + 104)[0]
+    secs = [struct.unpack_from('<IIII', d, opt + optsize + i * 40 + 8) for i in range(nsec)]   # VirtualSize, VirtualAddress, SizeOfRawData, PointerToRawData
+
+    def off(rva):
+        for vs, va, rs, rp in secs:
+            if va <= rva < va + max(vs, rs):
+                return rva - va + rp
+        raise ValueError(rva)
+
+    def cstr(o):
+        return d[o:d.index(b'\0', o)].decode('latin-1')
+    names, o = set(), off(imp_rva)
+    while True:
+        oft, _, _, name_rva, ft = struct.unpack_from('<IIIII', d, o)
+        if not name_rva:
+            break
+        t = off(oft or ft)
+        while True:
+            v = struct.unpack_from('<I', d, t)[0]
+            if not v:
+                break
+            if not v & 0x80000000:
+                names.add(cstr(off(v) + 2))
+            t += 4
+        o += 20
+    return names
+
+
+def charset(path):
+    """'unicode' · 'ansi' · '?' — 문자열을 다루는 윈도우 함수의 W/A 판으로 가린다"""
+    names = imports(path)
+    w = {n for n in names if n.endswith('W') and n[:-1] + 'A' not in names}
+    a = {n for n in names if n.endswith('A')} | {n for n in names if n in ('Process32First', 'Process32Next', 'Module32First', 'Module32Next')}
+    return ('unicode' if w and not a else 'ansi' if a and not w else '?'), sorted(w)[:6], sorted(a)[:6]
+
+
 def pick(root, name, unicode_alias=None):
     found = []
     for dp, _, files in os.walk(root):
@@ -39,7 +83,10 @@ def pick(root, name, unicode_alias=None):
     if not found:
         sys.exit(f'{name}: 32비트 DLL 을 찾지 못했어요')
     found.sort(reverse=True)
-    print(f'{name} <- {found[0][1]}  (후보: {", ".join(r for _, r, _ in found)})')
+    cs = charset(found[0][2])
+    print(f'{name} <- {found[0][1]}  {cs}  (후보: {", ".join(r for _, r, _ in found)})')
+    if cs[0] == 'ansi':
+        sys.exit(f'{name}: ANSI 판이에요 — 유니코드 설치 프로그램에서는 글자를 잘못 읽어요')
     return found[0][2]
 
 

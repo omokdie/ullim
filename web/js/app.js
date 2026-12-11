@@ -272,7 +272,9 @@ engine.decks.forEach(deck => {
   a.addEventListener('playing', () => { if (deck === engine.deck) { P.errors = 0; P.dir = 1; } });
   a.addEventListener('pause', () => {
     if (deck !== engine.deck) return;
-    if (!a.ended && !a.error && a.getAttribute('src') && performance.now() - P.selfPause > 2000) { STAB.ext++; if (document.hidden) STAB.extBg++; }
+    const self = performance.now() - P.selfPause < 1000;      // 앱이 방금 멈춘 것 (표시는 한 번 쓰면 지움)
+    P.selfPause = -1e9;
+    if (!self && !a.ended && !a.error && a.getAttribute('src')) { STAB.ext++; if (document.hidden) STAB.extBg++; }
     onPlayState();
   });
   a.addEventListener('waiting', () => { if (deck === engine.deck && !a.paused && !a.seeking && a.currentTime > 1) STAB.wait++; });   // 곡 데이터가 제때 안 와서 멈칫
@@ -3350,5 +3352,5 @@ init();
 window.__ullim = { engine, S, get list() { return list; }, get pls() { return pls; }, get shown() { return shown; }, get playPl() { return playPl; },
   addItems, playIndex, playFromShown, applySoundPreset, go, back, P, NAV, PL, setTab: t => (t === 'list' ? showPlaylist(shown) : go(t)), showPlaylist, createPlaylist, renamePlaylist, deletePlaylist, duplicatePlaylist,
   addTracksTo, removeTracks, moveTrack, enterEdit, exitEdit, toggleSel, selectAllVisible, newPlaylistFrom, moveTracksTo, pickInto, pickToNew, folderName, suggestName, josa,
-  get EDIT() { return EDIT; }, managePlaylists, toM3U, importPlaylists, checkUpdate, UPD,
+  get EDIT() { return EDIT; }, managePlaylists, toM3U, importPlaylists, checkUpdate, UPD, STAB, VQ, stabText, LATENCY,
   openPlayer, closePlayer, setPlayerTab, playIn, renderHome, recentPl, genrePl, allSongsPl, genreGroups, library, get recent() { return recent; }, toggleSearch, LY, applyTheme, setPlayGlyph, setGlassMode: () => setGlass(S.glass, narrow()) };
