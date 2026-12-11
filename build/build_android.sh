@@ -1,22 +1,31 @@
 #!/usr/bin/env bash
 # 울림 안드로이드 APK 빌드 (Gradle 없이 SDK 도구로 직접)
+#   SIGN=0 이면 서명하지 않은 APK(dist/Ullim-<버전>-unsigned.apk, 정렬까지 함)만 만든다 — GitHub Actions 빌드(.github/workflows/build.yml)
+#   서명 키(android/keystore/)가 없으면 멈춘다: 새 키로 서명하면 이미 설치된 앱 위에 덮어 설치할 수 없다
 set -euo pipefail
-ROOT=/home/claude/ullim
+ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 A=$ROOT/android
 BT=${BT:-/home/claude/dl/x/bt/build-tools/34.0.4}
 JAR=${JAR:-/home/claude/dl/x/sdk/android-sdk/platforms/android-33/android.jar}
+SIGN=${SIGN:-1}
 OUT=$ROOT/build/android
-VER=1.3.1
+VER=1.3.2
+VC=12
 APK=$ROOT/dist/Ullim-$VER.apk
 
-rm -rf "$OUT"; mkdir -p "$OUT"/{gen,classes,dex,assets/www} "$ROOT/dist" "$A/keystore"
+KS=$A/keystore/ullim-release.jks
+PROPS=$A/keystore/keystore.properties
+if [ "$SIGN" != 0 ] && [ ! -f "$KS" -o ! -f "$PROPS" ]; then
+  echo "서명 키가 없어요: $KS · $PROPS — 보관해 둔 키를 넣거나 SIGN=0 으로 서명 없이 빌드하세요 (새 키를 만들면 업데이트 설치가 안 됨)"; exit 1
+fi
+rm -rf "$OUT"; mkdir -p "$OUT"/{gen,classes,dex,assets/www} "$ROOT/dist"
 cp -r "$ROOT"/web/* "$OUT/assets/www/"
 
 echo "[1/7] 리소스 컴파일"
 "$BT/aapt2" compile --dir "$A/res" -o "$OUT/res.zip"
 echo "[2/7] 리소스 링크 + 매니페스트"
 "$BT/aapt2" link -o "$OUT/base.apk" -I "$JAR" --manifest "$A/AndroidManifest.xml" --java "$OUT/gen" \
-  -A "$OUT/assets" --min-sdk-version 24 --target-sdk-version 34 --version-code 11 --version-name "$VER" "$OUT/res.zip"
+  -A "$OUT/assets" --min-sdk-version 24 --target-sdk-version 34 --version-code "$VC" --version-name "$VER" "$OUT/res.zip"
 echo "[3/7] 자바 컴파일"
 javac --release 8 -encoding UTF-8 -Xlint:-options -cp "$JAR" -d "$OUT/classes" $(find "$A/src" -name '*.java') $(find "$OUT/gen" -name '*.java') 2>&1 | grep -v JAVA_TOOL_OPTIONS || true
 [ -f "$OUT/classes/kr/ullim/player/MainActivity.class" ] || { echo "javac failed"; exit 1; }
@@ -28,15 +37,11 @@ cp "$OUT/base.apk" "$OUT/unsigned.apk"
 (cd "$OUT/dex" && zip -q -j ../unsigned.apk classes.dex)
 echo "[6/7] 정렬 (zipalign)"
 "$BT/zipalign" -p -f 4 "$OUT/unsigned.apk" "$OUT/aligned.apk"
-echo "[7/7] 서명 (apksigner v1+v2+v3)"
-KS=$A/keystore/ullim-release.jks
-PROPS=$A/keystore/keystore.properties
-if [ ! -f "$KS" ]; then
-  PASS=$(python3 -c "import secrets; print(secrets.token_urlsafe(18))")
-  keytool -genkeypair -keystore "$KS" -storetype PKCS12 -storepass "$PASS" -keypass "$PASS" -alias ullim \
-    -keyalg RSA -keysize 3072 -validity 10000 -dname "CN=Ullim, O=Ullim, C=KR" 2>&1 | grep -v JAVA_TOOL_OPTIONS || true
-  printf 'storeFile=ullim-release.jks\nkeyAlias=ullim\nstorePassword=%s\nkeyPassword=%s\n' "$PASS" "$PASS" > "$PROPS"
+if [ "$SIGN" = 0 ]; then
+  cp "$OUT/aligned.apk" "$ROOT/dist/Ullim-$VER-unsigned.apk"
+  ls -la "$ROOT/dist/Ullim-$VER-unsigned.apk"; exit 0
 fi
+echo "[7/7] 서명 (apksigner v1+v2+v3)"
 PASS=$(grep storePassword "$PROPS" | cut -d= -f2)
 java -jar "$BT/lib/apksigner.jar" sign --ks "$KS" --ks-pass "pass:$PASS" --ks-key-alias ullim --out "$APK" "$OUT/aligned.apk" 2>&1 | grep -v JAVA_TOOL_OPTIONS || true
 java -jar "$BT/lib/apksigner.jar" verify --verbose "$APK" 2>&1 | grep -v -E "JAVA_TOOL_OPTIONS|^WARNING: META-INF" || true

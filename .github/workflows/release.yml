@@ -1,0 +1,34 @@
+# 서명한 APK 붙이기 · 릴리스 공개 — build/<버전> 브랜치의 ci/ 폴더에 올리면 돈다 (자세한 것은 build/ci_release.py)
+#  · ci/Ullim-<버전>.apk : 울림 서명 키 지문 · versionCode · 서명 안 한 APK 와 같은 내용인지 확인 → 초안 릴리스에 붙임
+#  · ci/release.md       : 릴리스 제목 · 본문
+#  · ci/PUBLISH          : 있으면 초안을 공개 (사람이 확인한 뒤에만 올릴 것)
+# 공개한 뒤 update/latest.json 을 main 에 올려야 설치된 앱들이 새 버전을 받는다 (RELEASING.md).
+name: 릴리스 (서명 APK · 공개)
+
+on:
+  push:
+    branches: ['build/**']
+    paths: ['ci/**']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - name: SDK 도구 (apksigner · aapt2)
+        run: |
+          SM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          [ -x "$ANDROID_HOME/build-tools/34.0.0/apksigner" ] || { yes | "$SM" --licenses > /dev/null || true; "$SM" --install "build-tools;34.0.0" > /dev/null; }
+      - name: 확인 · 붙이기 · 공개
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CERT_SHA256: 51c477b320d110c7a1ca4da16a1419600bdf434a0f18c9a1d44558099e05d682
+        run: python3 build/ci_release.py

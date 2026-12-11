@@ -114,6 +114,8 @@ function androidPlatform() {
     haptic: () => { try { A.haptic(); } catch (e) { /* noop */ } },          // 길게 눌러 고르기 시작할 때 '툭' (시스템 터치 진동 설정을 따름)
     exit: () => { try { A.exitApp(); } catch (e) { /* noop */ } },
     ready: () => { try { A.ready(); } catch (e) { /* noop */ } },
+    // 화면 엔진(렌더러)이 죽어 새로 띄웠을 때: 그때 재생 중이던 위치 { pos: ms } — 한 번만, 없으면 null
+    resumeHint: () => { try { const h = A.resumeHint ? A.resumeHint() : ''; return h ? JSON.parse(h) : null; } catch (e) { return null; } },
     powerSave: () => { try { return !!A.powerSave(); } catch (e) { return false; } },
     // 연결 종류: 'wifi' · 'cellular' · 'other' · 'none' · 'unknown' — 바뀌면 onNetwork 로 알림
     network: () => { try { return String(A.net() || 'unknown'); } catch (e) { return 'unknown'; } },

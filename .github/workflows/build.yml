@@ -1,0 +1,119 @@
+# 울림 설치 파일 빌드 — `build/<버전>` 브랜치에 올리면(또는 Actions 탭에서 직접) 돈다.
+#  · 안드로이드: SDK 도구(aapt2 · d8 · zipalign)로 **서명하지 않은** APK → 초안 릴리스에 Ullim-<버전>-unsigned.apk
+#    서명 키는 GitHub 에 두지 않는다. 키가 있는 곳에서 이 APK 를 서명해 같은 브랜치의 ci/Ullim-<버전>.apk 로 올리면
+#    release.yml 이 지문을 확인하고 릴리스에 붙인다.
+#  · 윈도우: Electron(win32-x64) + NSIS → Ullim-Setup-<버전>.exe
+#  · 결과는 v<버전> **초안**(draft) 릴리스에 붙는다 — 공개는 사람이 확인한 뒤 (release.yml, ci/PUBLISH)
+# 버전은 desktop/package.json, versionCode 는 build/build_android.sh 의 VC.
+name: 설치 파일 빌드
+
+on:
+  push:
+    branches: ['build/**']
+    paths-ignore: ['ci/**']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  ELECTRON: 45.2.1
+
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      ver: ${{ steps.v.outputs.ver }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: 버전 · 초안 릴리스
+        id: v
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VER=$(python3 -c "import json;print(json.load(open('desktop/package.json'))['version'])")
+          grep -q "^VER=$VER$" build/build_android.sh || { echo "build_android.sh 의 VER 가 $VER 가 아니에요"; exit 1; }
+          grep -q "const VERSION = '$VER'" web/js/app.js || { echo "app.js 의 VERSION 이 $VER 가 아니에요"; exit 1; }
+          echo "ver=$VER" >> "$GITHUB_OUTPUT"
+          if gh release view "v$VER" --json isDraft --jq .isDraft > draft.txt 2>/dev/null; then
+            [ "$(cat draft.txt)" = "true" ] || { echo "v$VER 는 이미 공개된 릴리스예요 — 건드리지 않아요"; exit 1; }
+            gh release edit "v$VER" --target "$GITHUB_SHA"
+          else
+            gh release create "v$VER" --draft --target "$GITHUB_SHA" --title "울림 $VER (빌드 중)" --notes "자동 빌드 초안 — 아직 공개 전"
+          fi
+
+  android:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - name: SDK 도구 (android-33 · build-tools 34.0.0)
+        run: |
+          SM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SM" --licenses > /dev/null || true
+          "$SM" --install "platforms;android-33" "build-tools;34.0.0" > /dev/null
+          ls "$ANDROID_HOME/build-tools/34.0.0/aapt2" "$ANDROID_HOME/platforms/android-33/android.jar"
+      - name: APK (서명 없이)
+        run: |
+          SIGN=0 BT="$ANDROID_HOME/build-tools/34.0.0" JAR="$ANDROID_HOME/platforms/android-33/android.jar" bash build/build_android.sh
+          "$ANDROID_HOME/build-tools/34.0.0/aapt2" dump badging "dist/Ullim-${{ needs.prepare.outputs.ver }}-unsigned.apk" | head -3
+          sha256sum dist/*.apk
+      - name: 초안 릴리스에 올리기
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "v${{ needs.prepare.outputs.ver }}" "dist/Ullim-${{ needs.prepare.outputs.ver }}-unsigned.apk" --clobber
+
+  windows:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: 도구 (NSIS · Pillow · Electron · NSIS 플러그인)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq nsis python3-pil > /dev/null
+          makensis -VERSION
+          T="$RUNNER_TEMP"
+          curl -fsSL -o "$T/electron.zip" "https://github.com/electron/electron/releases/download/v$ELECTRON/electron-v$ELECTRON-win32-x64.zip"
+          curl -fsSL -o "$T/SHASUMS256.txt" "https://github.com/electron/electron/releases/download/v$ELECTRON/SHASUMS256.txt"
+          want=$(grep " \*electron-v$ELECTRON-win32-x64.zip$" "$T/SHASUMS256.txt" | cut -d' ' -f1)
+          echo "$want  $T/electron.zip" | sha256sum -c -
+          mkdir -p "$T/nsp/p" "$T/nsp/w" "$T/plug"
+          curl -fsSL -o "$T/nsp/p.zip" https://nsis.sourceforge.io/mediawiki/images/1/18/NsProcess.zip
+          curl -fsSL -o "$T/nsp/w.zip" https://nsis.sourceforge.io/mediawiki/images/5/54/WinShell.zip
+          unzip -q -o "$T/nsp/p.zip" -d "$T/nsp/p"; unzip -q -o "$T/nsp/w.zip" -d "$T/nsp/w"
+          (cd "$T/nsp" && find . -type f -iname '*.dll' | sort)
+          python3 build/pick_nsis_plugins.py "$T/nsp" "$T/plug"
+      - name: 윈도우 앱 폴더 · 설치 파일
+        run: |
+          EZIP="$RUNNER_TEMP/electron.zip" bash build/build_windows.sh
+          NSIS=/usr/share/nsis MAKENSIS=/usr/bin/makensis PLUG="$RUNNER_TEMP/plug" bash build/build_installer.sh
+          sha256sum dist/*.exe
+      - name: 초안 릴리스에 올리기
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "v${{ needs.prepare.outputs.ver }}" "dist/Ullim-Setup-${{ needs.prepare.outputs.ver }}.exe" --clobber
+
+  ffmpeg-source:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: FFmpeg 소스(LGPL) — 지난 릴리스의 것을 그대로 붙임 (codec/ 이 바뀌면 새로 만들 것)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          VER=${{ needs.prepare.outputs.ver }}
+          F=ffmpeg-n7.1.1-source.tar.xz
+          if gh release view "v$VER" -R "$REPO" --json assets --jq '.assets[].name' | grep -qx "$F"; then echo "이미 있음"; exit 0; fi
+          PREV=$(gh release list -R "$REPO" --exclude-drafts --limit 20 --json tagName --jq '.[].tagName' | head -1)
+          gh release download "$PREV" -R "$REPO" -p "$F" -D .
+          gh release upload "v$VER" -R "$REPO" "$F" --clobber

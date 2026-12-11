@@ -55,12 +55,15 @@ function stereo(ctx, g = 1) {
 
 export class Engine extends EventTarget {
   /** opt.light: 휴대폰 — 잔향 길이 · 키 조절 계산량을 줄임 · opt.sinkId: 출력 장치 (PC · USB DAC)
-      출력 장치를 정해 만들면 그 장치의 샘플레이트로 열린다 → 앱 안에서 한 번 더 바꾸지 않음 */
+      출력 장치를 정해 만들면 그 장치의 샘플레이트로 열린다 → 앱 안에서 한 번 더 바꾸지 않음
+      opt.latency: 출력 버퍼 ('playback' 또는 초). 휴대폰은 크게 — app.js LATENCY 참고 */
   constructor(opt = {}) {
     super();
     const AC = window.AudioContext || window.webkitAudioContext;
+    const lat = opt.latency || 'playback';
     let made = null;
-    if (opt.sinkId) { try { made = new AC({ latencyHint: 'playback', sinkId: opt.sinkId }); } catch (e) { made = null; } }   // 장치가 없어졌으면 기본 장치로
+    if (opt.sinkId) { try { made = new AC({ latencyHint: lat, sinkId: opt.sinkId }); } catch (e) { made = null; } }   // 장치가 없어졌으면 기본 장치로
+    if (!made && lat !== 'playback') { try { made = new AC({ latencyHint: lat }); } catch (e) { made = null; } }
     this.ctx = made || new AC({ latencyHint: 'playback' });
     const ctx = this.ctx;
     this.opt = { light: !!opt.light, maxIR: opt.light ? 1.8 : 5 };    // 잔향 IR 최대 길이(초): 컨볼루션 계산량이 길이에 비례

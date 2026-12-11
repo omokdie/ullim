@@ -751,6 +751,7 @@ body.pl-open .side, body.pl-open .main { visibility: hidden; }
 .op-v { font-weight: 650; font-size: 13.5px; display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
 .op-v small { font-weight: 400; color: var(--muted); font-size: 11.5px; line-height: 1.35; }
 .op-arrow { color: var(--faint); font-size: 11px; padding-left: 26px; line-height: 1; }
+.op-sep { border-top: 1px solid var(--line); margin: 7px 0 5px; }
 .pfmt { align-self: center; height: 22px; padding: 0 8px; border-radius: 11px; border: 1px solid var(--line2); color: var(--muted); font-size: 11px; font-weight: 650; letter-spacing: .2px; display: inline-flex; align-items: center; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .pfmt.hr { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
 @media (max-width: 899px) { .pfmt { display: none; } }

@@ -13,7 +13,7 @@ import { thumb, peek, setSource as setThumbSource, setTagSink, forgetPending, fa
 import { autoSync, saveAnchors, applyAnchors } from './autosync.js';
 import { guessQuery, findOnline, searchList, fromRecord, cacheGet, cachePut, cacheDrop, toLyrics, decodeText, loadOverrides, communityFor, getById, sendFeedback, flushFeedback, REPO, LookupError, cacheShrink } from './lyrics.js';
 
-const VERSION = '1.3.1';
+const VERSION = '1.3.2';
 const $ = id => document.getElementById(id);
 const app = $('app');
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -51,6 +51,7 @@ const S = Object.assign({
   volume: 0.8, muted: false, repeat: 'all', shuffle: false, crossfade: 0, theme: 'system', accent: 'blue',
   fxOn: true, fx: { limiter: { on: true, p: defaultParams(FX_BY_ID.limiter) } }, eq: DEF_EQ(), preset: null,
   resume: true, lastKey: null, lastPos: 0, lyrAuto: true, lyrShare: true, lyrSync: true, lyrOnData: false, lyrSize: 22, autoUpdate: true, lastVersion: null, updHidden: null, glass: 'auto',
+  steady: true,   // 휴대폰: 다른 앱을 쓸 때 끊김 방지 (출력 버퍼 0.15초 — 엔진 아래 LATENCY)
 }, load(LS.set, {}));
 if (!S.eq || !S.eq.p) S.eq = DEF_EQ();
 if (!S.fx) S.fx = {};
@@ -190,8 +191,18 @@ const KIND_LABEL = { recent: '최근에 들은 곡', genre: '장르', all: '모�
 const subLine = t => [t.artist, t.album].filter(Boolean).join(' · ') || '알 수 없는 아티스트';
 
 /* ======================= 엔진 ======================= */
+/* 출력 버퍼: 안드로이드 WebView 의 'playback' 은 약 21ms(1024 샘플)뿐이라, 백그라운드에서 다른 앱이 화면을 바꾸며 CPU 를 잠깐 다 쓰면
+   소리를 제때 채우지 못해 뚝뚝 끊긴다(언더런). 휴대폰은 0.15초로 — 음악 앱에는 0.15초 늦게 나오는 것이 문제 되지 않는다(보통 0.1~0.5초).
+   맞바꾸는 것: 크롬은 숫자로 준 버퍼를 '저지연' 출력 경로(AAudio LOW_LATENCY)로 열어서 'playback'(절전 경로)보다 배터리를 조금 더 쓴다
+   → 설정 › 고음질 출력 › '다른 앱을 쓸 때 끊김 방지'(S.steady)로 끌 수 있게. (시험: 주소에 ?latency=0.05 처럼 바꿔 볼 수 있음) */
+const LATENCY = (() => {
+  const q = new URLSearchParams(location.search).get('latency');
+  if (q) return isFinite(+q) && +q > 0 ? +q : q;
+  return platform.name === 'android' && S.steady !== false ? 0.15 : 'playback';
+})();
 const engine = new Engine({ light: platform.name === 'android',   // 휴대폰: 잔향 길이 · 키 조절 계산량을 줄임
-  sinkId: platform.audioOut && platform.audioOut.pickSink && S.sink && S.sink.id || '' });   // PC: 고른 출력 장치(USB DAC)의 샘플레이트로 열기
+  sinkId: platform.audioOut && platform.audioOut.pickSink && S.sink && S.sink.id || '',   // PC: 고른 출력 장치(USB DAC)의 샘플레이트로 열기
+  latency: LATENCY });
 engine.setVolume(S.volume, S.muted);
 engine.addEventListener('fxerror', e => toast(`'${(FX_BY_ID[e.detail] || {}).name || e.detail}' 효과를 이 기기에서 쓸 수 없어요`));
 /* 메모리: 큰 일(곡 추가 · 그림 · 자동 맞춤 · 효과 바꿈 · 곡 바뀜)을 마치고 한가할 때 정리.
@@ -211,8 +222,42 @@ function memHint() {
   }, wait);
 }
 engine.addEventListener('chain', () => { memHint(); renderOutput(); });
-const P = { index: -1, xf: null, errors: 0, sleepAt: 0, sleepTimer: 0, sleepFading: false, artUrl: null, artBlob: null, dragging: false, pDragging: false, lastSave: 0, lastReal: null, noted: null, seekAt: 0 };
+const P = { index: -1, xf: null, errors: 0, sleepAt: 0, sleepTimer: 0, sleepFading: false, artUrl: null, artBlob: null, dragging: false, pDragging: false, lastSave: 0, lastReal: null, noted: null, seekAt: 0, selfPause: -1e9 };
 const isPlaying = () => P.index >= 0 && !engine.deck.a.paused;
+/** 앱이 스스로 멈추거나 곡을 바꾼다는 표시 — 그 밖의 'pause' 는 바깥(다른 앱 · 시스템)이 멈춘 것으로 센다 */
+const selfPause = () => { P.selfPause = performance.now(); };
+
+/* ---------- 재생 안정성: 끊김 진단 · 오디오 엔진 감시 ----------
+   · 출력 끊김: AudioContext.playbackStats(크롬 · 웹뷰 146+)가 센 '출력을 제때 못 채워 비었던' 횟수 · 시간.
+     화면에 보일 때와 다른 앱을 쓰는 동안(화면이 가려짐)을 나눠 센다.
+   · 바깥 멈춤: 앱이 멈추지 않았는데 재생이 멈춘 횟수 (다른 앱이 소리를 내며 오디오 포커스를 가져감 등)
+   · 엔진 멈춤: 재생 중인데 오디오 엔진(AudioContext)이 멈춘 횟수 → 곧바로 다시 깨운다
+   설정 › 고음질 출력에 보인다 — 끊긴다는 문의가 오면 이 숫자로 원인을 가를 수 있다 (앱을 연 뒤부터 셈) */
+const STAB = { fg: 0, bg: 0, ms: 0, ext: 0, extBg: 0, wait: 0, ctx: 0, intr: 0, last: null, hidden: document.hidden, at: 0 };
+function sampleStab() {
+  const s = engine.ctx.playbackStats;
+  if (!s) return;
+  const u = +s.underrunEvents || 0, d = +s.underrunDuration || 0;
+  if (STAB.last && u > STAB.last.u) {
+    if (STAB.hidden) STAB.bg += u - STAB.last.u; else STAB.fg += u - STAB.last.u;
+    STAB.ms += Math.max(0, d - STAB.last.d) * 1000;
+  }
+  STAB.last = { u, d };
+}
+document.addEventListener('visibilitychange', () => {
+  sampleStab(); STAB.hidden = document.hidden;
+  if (document.hidden) return;
+  if (isPlaying() && engine.ctx.state === 'suspended') engine.resume();
+  if ($('outPath')) renderOutput();                            // 설정 화면이면 다른 앱을 쓰는 동안의 끊김 수를 바로
+});
+engine.ctx.addEventListener('statechange', () => {
+  const st = engine.ctx.state;
+  if (st === 'interrupted') { STAB.intr++; return; }          // 전화 등으로 시스템이 잠깐 가져감 — 끝나면 시스템이 다시 풀어 준다
+  if (st === 'suspended' && isPlaying()) {                     // 재생 중인데 엔진이 멈춤 (앱은 엔진을 멈추지 않는다) → 다시 깨움
+    STAB.ctx++;
+    setTimeout(() => { if (engine.ctx.state === 'suspended' && isPlaying()) engine.resume(); }, 250);
+  }
+});
 
 engine.decks.forEach(deck => {
   const a = deck.a;
@@ -225,7 +270,12 @@ engine.decks.forEach(deck => {
   });
   a.addEventListener('play', () => { if (deck === engine.deck) onPlayState(); });
   a.addEventListener('playing', () => { if (deck === engine.deck) { P.errors = 0; P.dir = 1; } });
-  a.addEventListener('pause', () => { if (deck === engine.deck) onPlayState(); });
+  a.addEventListener('pause', () => {
+    if (deck !== engine.deck) return;
+    if (!a.ended && !a.error && a.getAttribute('src') && performance.now() - P.selfPause > 2000) { STAB.ext++; if (document.hidden) STAB.extBg++; }
+    onPlayState();
+  });
+  a.addEventListener('waiting', () => { if (deck === engine.deck && !a.paused && !a.seeking && a.currentTime > 1) STAB.wait++; });   // 곡 데이터가 제때 안 와서 멈칫
   a.addEventListener('loadedmetadata', () => {
     if (deck.pendingSeek > 0) { try { a.currentTime = deck.pendingSeek; } catch (e) { /* noop */ } }
     deck.pendingSeek = 0;
@@ -269,7 +319,7 @@ async function playIndex(i, { autoplay = true, startAt = 0 } = {}) {
   engine.resetGain(deck, 1);
   revokeBlob(deck);
   deck.track = t; deck.blobTried = false; deck.codecFailed = false; deck.pendingSeek = startAt;
-  loadDeck(deck, t);
+  selfPause(); loadDeck(deck, t);
   P.index = i;
   S.lastKey = t.key; S.lastPos = startAt; saveSettings();
   onTrackChange();
@@ -291,6 +341,7 @@ async function onMediaError(deck, fromCodec = false) {
   const code = deck.a.error ? deck.a.error.code : 0;
   // 브라우저 엔진이 못 푸는 형식(ALAC 가 든 m4a · ADPCM WAV · AC3 가 든 mka …) → 코덱 엔진으로 한 번 더
   if (!fromCodec && !deck.codec && !deck.codecTried && codecSupported() && (code === 3 || code === 4)) {
+    if (deck === engine.deck) selfPause();
     startCodec(deck, t, platform.mediaUrl(t.key));
     if (deck === engine.deck) await doPlay(deck);
     return;
@@ -303,6 +354,7 @@ async function onMediaError(deck, fromCodec = false) {
       if (!r.ok) throw new Error(r.status);
       const u = URL.createObjectURL(await r.blob());
       revokeBlob(deck); deck.blob = u;
+      if (deck === engine.deck) selfPause();
       engine.load(deck, u);
       if (deck === engine.deck) await doPlay(deck);
       return;
@@ -374,10 +426,10 @@ function togglePlay() {
   }
   const a = engine.deck.a;
   if (!a.getAttribute('src')) { playIndex(P.index); return; }
-  if (a.paused) doPlay(); else { endCrossfade(); a.pause(); }
+  if (a.paused) doPlay(); else { endCrossfade(); selfPause(); a.pause(); }
 }
 function play() { if (P.index < 0 || engine.deck.a.paused) togglePlay(); }
-function pause() { if (isPlaying()) { endCrossfade(); engine.deck.a.pause(); } }
+function pause() { if (isPlaying()) { endCrossfade(); selfPause(); engine.deck.a.pause(); } }
 function next() { if (P.index < 0) adoptShown(); P.dir = 1; const n = nextIndex(false); if (n != null) playIndex(n); }
 function prev() {
   if (P.index < 0) adoptShown();   // 아직 아무 곡도 안 틀었으면 보고 있는 플레이리스트에서
@@ -385,7 +437,7 @@ function prev() {
   if (P.index >= 0 && a.currentTime > 3) { endCrossfade(); a.currentTime = 0; return; }
   P.dir = -1; const n = prevIndex(); if (n != null) playIndex(n);
 }
-function stop() { endCrossfade(); const a = engine.deck.a; a.pause(); try { a.currentTime = 0; } catch (e) { /* noop */ } }
+function stop() { endCrossfade(); selfPause(); const a = engine.deck.a; a.pause(); try { a.currentTime = 0; } catch (e) { /* noop */ } }
 function seekTo(sec) {
   const a = engine.deck.a;
   if (P.index < 0 || !a.getAttribute('src')) return;
@@ -437,6 +489,11 @@ function onTime() {
   if (S.crossfade > 0 && !P.xf && !a.paused && S.repeat !== 'one' && isFinite(a.duration) &&
       a.duration > S.crossfade * 2 + 3 && a.duration - a.currentTime <= S.crossfade + 0.3) startCrossfade();
   const now = Date.now();
+  if (now - STAB.at > 2000) {                                             // 끊김 수 — 설정 화면이 열려 있으면 바뀔 때만 다시 그림
+    STAB.at = now; sampleStab();
+    const sig = [STAB.fg, STAB.bg, STAB.ext, STAB.wait, STAB.ctx, STAB.intr].join();
+    if (sig !== STAB.sig) { STAB.sig = sig; if ($('outPath') && !document.hidden) renderOutput(); }
+  }
   if (now - P.lastSave > 5000) { P.lastSave = now; S.lastPos = a.currentTime; saveSettings(); }
   // 알림 · 잠금 화면의 위치는 시스템이 재생 속도로 알아서 흘려보냄 → 재생 · 멈춤 · 이동 · 곡 바뀜 때만 알리고, 어긋남 보정은 가끔만
   if (now - (P.lastPush || 0) > 30000) { P.lastPush = now; pushNowPlaying(); }
@@ -1299,7 +1356,7 @@ function removeTracks(idxs) {
   if (here) {
     order = [];
     if (wasCur) {
-      endCrossfade(); engine.unload(engine.deck); engine.unload(engine.other); P.index = -1;
+      endCrossfade(); selfPause(); engine.unload(engine.deck); engine.unload(engine.other); P.index = -1;
       if (L.length && wasPlaying) playIndex(Math.min(nextAt, L.length - 1));
       else { onTrackChange(); onPlayState(); }
     } else if (cur) P.index = L.indexOf(cur);
@@ -1534,7 +1591,7 @@ async function deletePlaylist(p) {
   pls.splice(i, 1);
   if (P.lastReal === p) P.lastReal = null;
   if (p === playPl) {          // 재생하던 목록이면 멈추고 다른 목록으로
-    endCrossfade(); engine.unload(engine.deck); engine.unload(engine.other); P.index = -1;
+    endCrossfade(); selfPause(); engine.unload(engine.deck); engine.unload(engine.other); P.index = -1;
     playPl = shown !== p ? shown : pls[Math.min(i, pls.length - 1)];
     list = playPl.tracks; order = [];
     onTrackChange(); onPlayState();
@@ -2515,7 +2572,22 @@ async function renderOutput() {
     outLine = (cur && cur.label) || (engine.sinkId ? '고른 출력 장치' : '시스템 기본 장치');
     outHint = platform.name === 'electron' ? `Windows 공유 모드 · ${kHz(sr)} 32bit 실수로 보냄 — 장치 형식은 Windows 소리 설정에서` : `${kHz(sr)} 32bit 실수`;
   }
-  box.replaceChildren(row('파일', fileLine, fileHint), el('div', { class: 'op-arrow' }, '↓'), row('앱 처리', procLine, procHint), el('div', { class: 'op-arrow' }, '↓'), row('출력', outLine, outHint));
+  box.replaceChildren(row('파일', fileLine, fileHint), el('div', { class: 'op-arrow' }, '↓'), row('앱 처리', procLine, procHint), el('div', { class: 'op-arrow' }, '↓'), row('출력', outLine, outHint),
+    el('div', { class: 'op-sep' }), row('안정성', ...stabText()));
+}
+/** 재생 안정성 한 줄 (앱을 연 뒤부터) — [요약, 자세히] */
+function stabText() {
+  sampleStab();
+  const c = engine.ctx, lat = c.baseLatency || 0, n = STAB.fg + STAB.bg;
+  const buf = lat >= 0.1 ? `출력 버퍼 ${lat.toFixed(2)}초` : lat > 0 ? `출력 버퍼 ${Math.round(lat * 1000)}ms` : '';
+  const main = !c.playbackStats ? (buf || '재생 중 끊김을 세지 못하는 환경이에요') : n ? `소리 끊김 ${n}번 · 모두 ${(STAB.ms / 1000).toFixed(1)}초` : '소리 끊김 없음';
+  const notes = [c.playbackStats ? buf : '',
+    STAB.bg ? `그중 다른 앱을 쓸 때 ${STAB.bg}번` : '',
+    STAB.ext ? `다른 앱 · 시스템이 재생을 멈춤 ${STAB.ext}번` : '',
+    STAB.wait ? `곡 읽기가 늦어 멈칫 ${STAB.wait}번` : '',
+    STAB.ctx ? `오디오 엔진이 멈춰 다시 깨움 ${STAB.ctx}번` : '',
+    STAB.intr ? `시스템이 소리를 잠깐 가져감 ${STAB.intr}번` : ''].filter(Boolean);
+  return [main, notes.join(' · ') + (notes.length ? ' · ' : '') + '앱을 연 뒤부터 세요'];
 }
 async function listSinks() {
   try { OUT.sinks = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audiooutput'); } catch (e) { OUT.sinks = []; }
@@ -2533,6 +2605,8 @@ function outputGroup() {
     } else g.append(srow('USB DAC 출력 형식', '안드로이드 14 이상에서 USB DAC로 최고 품질(예: 32bit · 192kHz)을 직접 고를 수 있어요. 지금은 안드로이드가 정한 형식으로 나가요'));
     if (o.out && (o.out.type === 'bt' || o.out.type === 'ble'))
       g.append(srow('블루투스 음질', 'LDAC를 지원하는 이어폰이면 휴대폰 설정 → 개발자 옵션 → 블루투스 오디오 LDAC 코덱의 재생 품질을 \'오디오 품질에 최적화됨(990kbps)\'으로 두면 가장 좋아요'));
+    g.append(srow('다른 앱을 쓸 때 끊김 방지', '소리를 0.15초 앞서 넉넉히 만들어 두어, 다른 앱 화면이 바뀌며 휴대폰이 바쁠 때도 끊기지 않게 해요 · 끄면 배터리를 조금 아끼지만 끊길 수 있어요 (앱을 다시 열면 적용)',
+      switchEl(S.steady !== false, v => { S.steady = v; saveSettings(); toast('앱을 다시 열면 적용돼요'); }, '다른 앱을 쓸 때 끊김 방지')));
   } else if (A && A.pickSink && engine.canPickSink) {
     const sel = selectEl([['', '시스템 기본 장치']], engine.sinkId, async v => {
       const lab = (OUT.sinks || []).find(x => x.deviceId === v);
@@ -2959,10 +3033,29 @@ function sizeViz(v) {
 }
 function sizeAllViz() { VZ.forEach(sizeViz); }
 VZ.forEach(v => new ResizeObserver(() => { sizeViz(v); if (v.w && v.on() && isPlaying()) startViz(); }).observe(v.c));
+/* 출력 버퍼가 큰 휴대폰(0.15초 — LATENCY): 소리를 0.15초씩 몰아서 만들어 분석기 값도 그때마다 한꺼번에 바뀌고, 들리는 것보다 그만큼 앞선다
+   → 바뀔 때마다 찍어 두었다가 지금 들리는 시각(getOutputTimestamp)의 것을 그리고, 막대가 오를 때는 몇 장에 걸쳐 부드럽게 */
+const VQ = { on: (engine.ctx.baseLatency || 0) > 0.06, q: [], t: -1 };
+function readSpectrum() {
+  const c = engine.ctx;
+  if (!VQ.on) { engine.analyser.getByteFrequencyData(fbuf); return; }
+  const now = c.currentTime;
+  if (now !== VQ.t) {
+    VQ.t = now;
+    const d = VQ.q.length >= 8 ? VQ.q.shift().d : new Uint8Array(fbuf.length);
+    engine.analyser.getByteFrequencyData(d);
+    VQ.q.push({ t: now, d });
+  }
+  let heard = now - (c.baseLatency || 0) - (c.outputLatency || 0);
+  try { const ts = c.getOutputTimestamp(); if (ts && ts.contextTime > 0) heard = ts.contextTime + Math.max(0, (performance.now() - ts.performanceTime) / 1000); } catch (e) { /* noop */ }
+  let pick = VQ.q[0];
+  for (const x of VQ.q) if (x.t <= heard) pick = x;
+  if (pick) fbuf.set(pick.d);
+}
 function drawViz(v, idle) {
   if (!v.w || !v.h) return 0;
   const n = clamp(Math.floor(v.w / 7), 12, 64), gap = 2, bw = (v.w - gap * (n - 1)) / n;
-  const sr = engine.ctx.sampleRate, bins = fbuf.length, binHz = sr / 2 / bins;
+  const sr = engine.ctx.sampleRate, bins = fbuf.length, binHz = sr / 2 / bins, rise = VQ.on ? 0.45 : 1;
   let energy = 0;
   for (let i = 0; i < n; i++) {
     let x = 0;
@@ -2972,7 +3065,8 @@ function drawViz(v, idle) {
       for (let b = b0; b < b1 && b < bins; b++) x = Math.max(x, fbuf[b]);
       x /= 255;
     }
-    v.bars[i] = Math.max(x, v.bars[i] * 0.86);
+    const b = v.bars[i];
+    v.bars[i] = x > b ? b + (x - b) * rise : Math.max(x, b * 0.86);
     energy += v.bars[i];
   }
   v.g.clearRect(0, 0, v.w, v.h);
@@ -2994,13 +3088,13 @@ function vizLoop() {
   if (!vis.length) { vizRAF = 0; engine.setTap(false); return; }      // 그릴 곳이 없으면 멈춤 (시간 · 가사는 timeupdate 로)
   let e = 1;
   if ((++vizTick & 1) === 0 || !playing) {             // 30fps 면 충분 (배터리)
-    if (playing) engine.analyser.getByteFrequencyData(fbuf);
+    if (playing) readSpectrum();
     e = 0; for (const v of vis) e += drawViz(v, !playing);
   }
   if (!playing && e < 0.05) { vizRAF = 0; engine.setTap(false); for (const v of vis) drawViz(v, true); return; }
   vizRAF = requestAnimationFrame(vizLoop);
 }
-function startViz() { if (!vizRAF && !document.hidden) { engine.setTap(true); vizRAF = requestAnimationFrame(vizLoop); } }
+function startViz() { if (!vizRAF && !document.hidden) { engine.setTap(true); VQ.q.length = 0; vizRAF = requestAnimationFrame(vizLoop); } }
 document.addEventListener('visibilitychange', () => { if (document.hidden) { cancelAnimationFrame(vizRAF); vizRAF = 0; engine.setTap(false); } else if (isPlaying()) startViz(); });
 
 /* ======================= 토스트 · 대화상자 · 메뉴 ======================= */
@@ -3136,7 +3230,9 @@ window.addEventListener('keydown', wake, { once: true, capture: true });
 
 /* ======================= 시작 ======================= */
 async function init() {
-  const resumeKey = S.resume ? S.lastKey : null, resumePos = S.lastPos || 0;   // 시작 전에 기억해 둔다
+  // 안드로이드: 화면 엔진(렌더러)이 죽어 앱이 화면을 새로 띄운 것이면, 듣던 곡을 그 위치부터 바로 이어서 재생 (이어 듣기 설정과 상관없이)
+  const hint = platform.resumeHint ? platform.resumeHint() : null;
+  const resumeKey = (hint || S.resume) ? S.lastKey : null, resumePos = hint && hint.pos >= 0 ? hint.pos / 1000 : S.lastPos || 0;   // 시작 전에 기억해 둔다
   applyTheme();
   setGlass(S.glass, narrow());
   lens($('side')); lens($('pbar'), { light: true }); lens($('bnav'), { light: true });
@@ -3152,7 +3248,7 @@ async function init() {
       const pl = pls.find(p => p.tracks.some(t => t.key === resumeKey));
       if (pl) { playPl = pl; list = pl.tracks; order = []; i = list.findIndex(t => t.key === resumeKey); }
     }
-    if (i >= 0) await playIndex(i, { autoplay: false, startAt: resumePos });
+    if (i >= 0) await playIndex(i, { autoplay: !!hint, startAt: resumePos });
   }
   renderNowPlaying();
   queueMeta(list.filter(t => !t.tagged));

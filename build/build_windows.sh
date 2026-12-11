@@ -2,7 +2,7 @@
 # 윈도우 앱 폴더(build/win/Ullim) 만들기: Electron(win32-x64) → Ullim.exe 이름·아이콘·버전 바꾸기 → 앱 넣기
 # 다음 단계: build/build_installer.sh (설치 파일)
 set -euo pipefail
-ROOT=/home/claude/ullim
+ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 VER=$(python3 -c "import json;print(json.load(open('$ROOT/desktop/package.json'))['version'])")
 EZIP=${EZIP:-/home/claude/dl/electron/electron-v45.2.1-win32-x64.zip}
 OUT="$ROOT/build/win/Ullim"

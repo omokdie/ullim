@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 데스크톱 앱 폴더(resources/app) 구성
 set -euo pipefail
-ROOT=/home/claude/ullim
+ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 OUT=${1:-$ROOT/build/desktop-app}
 rm -rf "$OUT"; mkdir -p "$OUT/assets"
 cp "$ROOT/desktop/main.js" "$ROOT/desktop/preload.js" "$ROOT/desktop/package.json" "$OUT/"

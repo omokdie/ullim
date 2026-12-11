@@ -52,6 +52,10 @@ public class MainActivity extends Activity {
         "ape", "wv", "tta", "dsf", "dff", "wma", "aif", "aiff", "aifc", "ac3", "eac3", "dts", "mp2", "mpc", "tak", "shn", "caf", "w64"};   // 뒤쪽은 코덱 엔진(FFmpeg wasm)으로
 
     static MainActivity instance;
+    /** 화면 엔진(렌더러)이 죽어 화면을 새로 띄울 때 이어 틀 위치 {"pos":ms} — 새 화면이 한 번 읽어 감 (재생 중이던 때만) */
+    static volatile String resumeHint;
+    static final long[] goneAt = new long[4];
+    static int goneN;
     final Handler main = new Handler(Looper.getMainLooper());
     String appVersion = "1";
     WebView web;
@@ -91,6 +95,19 @@ public class MainActivity extends Activity {
             handleIntent(getIntent());
             new Thread(this::removeOldUpdateFiles).start();
         }
+    }
+
+    /** 화면 엔진이 죽었을 때: 재생 중이었으면 이어 틀 위치를 남김. 2분 안에 4번째로 죽으면(메모리가 계속 모자람) 더는 자동으로 틀지 않음 */
+    void keepPlaying() {
+        final long now = android.os.SystemClock.elapsedRealtime();
+        goneAt[goneN % goneAt.length] = now;
+        goneN++;
+        final boolean looping = goneN >= goneAt.length && now - goneAt[goneN % goneAt.length] < 120000L;
+        final PlaybackService s = PlaybackService.inst;
+        resumeHint = null;
+        if (s == null || s.closing || !s.statePlaying || looping) return;
+        final long pos = s.statePos + (long) ((now - s.stateAt) * s.stateRate);
+        resumeHint = "{\"pos\":" + Math.max(0L, pos) + "}";
     }
 
     /** 1.1.0 이 받아 두었을 수 있는 업데이트 파일 정리 (1.1.1 부터 앱이 직접 설치하지 않음) */
@@ -239,6 +256,9 @@ public class MainActivity extends Activity {
         public void haptic() {
             a.main.post(() -> { if (a.web != null) a.web.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); });
         }
+        /** 화면 엔진이 죽어 새로 띄운 화면이면 그때 재생 위치 (한 번만) — 아니면 "" */
+        @JavascriptInterface
+        public String resumeHint() { String h = MainActivity.resumeHint; MainActivity.resumeHint = null; return h != null ? h : ""; }
         @JavascriptInterface
         public void exitApp() {
             a.main.post(() -> { PlaybackService.stop(a); a.finishAndRemoveTask(); });
@@ -584,7 +604,9 @@ public class MainActivity extends Activity {
 
         @Override
         public boolean onRenderProcessGone(WebView v, android.webkit.RenderProcessGoneDetail detail) {
-            // 화면 엔진이 종료돼도 앱이 꺼지지 않게: 새로 만들어 다시 띄운다
+            // 화면 엔진이 종료돼도 앱이 꺼지지 않게: 새로 만들어 다시 띄운다 — 재생 중이었으면 새 화면이 그 위치부터 이어서 튼다
+            // (다른 앱을 쓰는 동안 메모리가 모자라 시스템이 화면 엔진만 닫는 경우 · 엔진 오류)
+            a.keepPlaying();
             a.main.post(a::recreate);
             return true;
         }
