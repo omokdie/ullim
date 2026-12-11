@@ -12,6 +12,7 @@ WS=${WINESERVER:-"${W%/wine}/wineserver"}
 # Mono · Gecko 설치 창이 뜨면 멈추므로 끔. 새 접두사는 처음 한 번 1~2분
 export WINEPREFIX=${WINEPREFIX:-/tmp/wpfx2} WINEDEBUG=-all WINEDLLOVERRIDES="mscoree=;mshtml=;winemenubuilder.exe="
 LOG=${TMPDIR:-/tmp}/wine-test-$$; mkdir -p "$LOG"
+mkdir -p "$WINEPREFIX"   # 없으면 wine 은 위 폴더(/tmp)가 내 것이 아니라며 만들지 않음 (GitHub Actions)
 show() { echo "--- $1 (끝 40줄)"; tail -40 "$LOG/$1.log"; }
 if [ ! -d "$WINEPREFIX/drive_c/windows/syswow64" ]; then
   WINEDEBUG=err+all "$W" wineboot -i > "$LOG/wineboot.log" 2>&1; echo "wineboot: $?"; "$WS" -w

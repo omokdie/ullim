@@ -120,7 +120,7 @@ jobs:
         timeout-minutes: 12
         run: |
           WS=$(command -v wineserver || ls /usr/lib/wine/wineserver64 /usr/lib/wine/wineserver 2>/dev/null | head -1)
-          WINE=$(command -v wine) WINESERVER="$WS" bash test/wine_installer_test.sh "$(ls "$RUNNER_TEMP"/prev/Ullim-Setup-*.exe | head -1)" "dist/Ullim-Setup-${{ needs.prepare.outputs.ver }}.exe"
+          WINEPREFIX="$RUNNER_TEMP/wpfx" WINE=$(command -v wine) WINESERVER="$WS" bash test/wine_installer_test.sh "$(ls "$RUNNER_TEMP"/prev/Ullim-Setup-*.exe | head -1)" "dist/Ullim-Setup-${{ needs.prepare.outputs.ver }}.exe"
       - name: 초안 릴리스에 올리기
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
