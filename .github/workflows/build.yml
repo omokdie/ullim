@@ -76,6 +76,8 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: 도구 (NSIS · Pillow · Electron · NSIS 플러그인)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq nsis python3-pil > /dev/null
@@ -90,7 +92,10 @@ jobs:
           curl -fsSL -o "$T/nsp/w.zip" https://nsis.sourceforge.io/mediawiki/images/5/54/WinShell.zip
           unzip -q -o "$T/nsp/p.zip" -d "$T/nsp/p"; unzip -q -o "$T/nsp/w.zip" -d "$T/nsp/w"
           (cd "$T/nsp" && find . -type f -iname '*.dll' | sort)
-          python3 build/pick_nsis_plugins.py "$T/nsp" "$T/plug"
+          # 위키의 nsProcess 는 ANSI 판뿐 → 지난 릴리스 설치 파일 속 유니코드판을 꺼내 씀 (build/pick_nsis_plugins.py)
+          PREV=$(gh release list --exclude-drafts --limit 20 --json tagName --jq '.[].tagName' | head -1)
+          gh release download "$PREV" -p 'Ullim-Setup-*.exe' -D "$T/prev"
+          python3 build/pick_nsis_plugins.py "$T/nsp" "$T/plug" "$(ls "$T"/prev/Ullim-Setup-*.exe | head -1)"
       - name: 윈도우 앱 폴더 · 설치 파일
         run: |
           EZIP="$RUNNER_TEMP/electron.zip" bash build/build_windows.sh

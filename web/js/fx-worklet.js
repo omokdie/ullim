@@ -114,12 +114,13 @@ class SubHarmFx extends Fx {
 registerProcessor('ul-subharm', SubHarmFx);
 
 /* ---------- 7. Volume leveler (slow AGC) ---------- */
+const LV_TAU = [5, 2, 0.7], LV_UP = [2, 4, 9];   // 속도(느림 · 보통 · 빠름)별 — process() 에서 배열을 새로 만들지 않게 밖에 둠
 class LevelerFx extends Fx {
   static get parameterDescriptors() { return [P('target', -16, -30, -6), P('maxgain', 12, 0, 24), P('speed', 1, 0, 2)]; }
   constructor() { super(); this.pow = 0; this.gdb = 0; this.g = 1; }
   render(iL, iR, oL, oR, p, n) {
     const speed = Math.round(p.speed[0]);
-    const tau = [5, 2, 0.7][speed] || 2;
+    const tau = LV_TAU[speed] || 2;
     const aPow = 1 - Math.exp(-1 / (sampleRate * tau));
     let pow = this.pow;
     for (let i = 0; i < n; i++) { const l = iL[i], r = iR[i]; pow += ((l * l + r * r) * 0.5 - pow) * aPow; }
@@ -128,7 +129,7 @@ class LevelerFx extends Fx {
     const dt = n / sampleRate;
     if (lvl > -55) {
       const desired = Math.max(-12, Math.min(p.maxgain[0], p.target[0] - lvl));
-      const up = [2, 4, 9][speed] || 4, down = 24;
+      const up = LV_UP[speed] || 4, down = 24;
       if (desired > this.gdb) this.gdb = Math.min(desired, this.gdb + up * dt);
       else this.gdb = Math.max(desired, this.gdb - down * dt);
     }

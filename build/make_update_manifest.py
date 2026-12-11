@@ -23,6 +23,8 @@ def entry(path, url):
 
 
 def version_code(apk):
+    if os.environ.get('VERSION_CODE'):          # aapt2 가 없는 곳: build_android.sh 의 VC 를 그대로 (GitHub Actions 가 릴리스 때 이미 확인함)
+        return int(os.environ['VERSION_CODE'])
     out = subprocess.run([AAPT2, 'dump', 'badging', apk], capture_output=True, text=True).stdout
     m = re.search(r"versionCode='(\d+)'", out)
     if not m:
