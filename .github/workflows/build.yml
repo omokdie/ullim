@@ -103,16 +103,21 @@ jobs:
           sha256sum dist/*.exe
       - name: wine (설치 프로그램 시험용)
         id: wine
-        continue-on-error: true
+        continue-on-error: true      # wine 을 못 깔면 시험만 건너뜀 (로그에 'installer ok' 가 없으면 공개 전에 확인)
+        timeout-minutes: 8           # apt 가 가끔 멈춤 (12-11 한 번 10분 넘게)
+        env:
+          DEBIAN_FRONTEND: noninteractive
         run: |
           sudo dpkg --add-architecture i386
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends wine wine64 wine32:i386 xvfb > /dev/null   # /usr/bin/wine · wineserver 는 wine 꾸러미
+          sudo apt-get update -q -o DPkg::Lock::Timeout=120 | tail -3
+          # /usr/bin/wine · wineserver 는 wine 꾸러미 (wine64 · wine32 만으로는 없음)
+          sudo -E apt-get install -y -q -o DPkg::Lock::Timeout=120 --no-install-recommends wine wine64 wine32:i386 xvfb | grep -E '^(Setting up wine|E:)' || true
           wine --version
           ls -la /usr/bin/wineserver /usr/lib/wine/wineserver* 2>/dev/null || true
           dpkg -l 'wine*' 'libwine*' | grep '^ii' | awk '{print $2, $3}'
       - name: 설치 프로그램 시험 — 지난 버전 위에 /S 덮어 설치(자동 업데이트) · 빠진 부품 · 크기 기록 · 제거
         if: steps.wine.outcome == 'success'
+        timeout-minutes: 12
         run: |
           WS=$(command -v wineserver || ls /usr/lib/wine/wineserver64 /usr/lib/wine/wineserver 2>/dev/null | head -1)
           WINE=$(command -v wine) WINESERVER="$WS" bash test/wine_installer_test.sh "$(ls "$RUNNER_TEMP"/prev/Ullim-Setup-*.exe | head -1)" "dist/Ullim-Setup-${{ needs.prepare.outputs.ver }}.exe"
