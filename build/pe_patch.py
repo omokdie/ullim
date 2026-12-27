@@ -200,8 +200,8 @@ if __name__ == '__main__':
         'InternalName': 'Ullim',
         'OriginalFilename': 'Ullim.exe',
         'LegalCopyright': '울림 · Electron(MIT) 기반',
-        'FileVersion': '1.3.2',
-        'ProductVersion': '1.3.2',
+        'FileVersion': '1.4.0',
+        'ProductVersion': '1.4.0',
     }, numeric=(1, 3, 2, 0))
     pe.checksum()
     open(exe, 'wb').write(pe.d)

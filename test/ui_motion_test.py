@@ -1,6 +1,6 @@
 """새 화면(1.4.0) 시험: 재생 화면 손짓 · 뒤로 가기 미리 보기 · 떠 있는 작은 창 · 수면 타이머 · 안드로이드 17 / One UI 9 연결 · 화면 크기별 배치.
   python3 test/server.py . 8766 &   python3 test/ui_motion_test.py [port]"""
-import json, os, sys, time
+import json, os, re, sys, time
 from playwright.sync_api import sync_playwright
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -144,8 +144,9 @@ def pip_and_sleep(b):
     pg, cdp = page(b, 412, 915, pre="window.__fakeInsets = { t: 44, r: 0, b: 20, l: 0 };")
     ev = pg.evaluate
     check('insets_used', ev("getComputedStyle(document.documentElement).getPropertyValue('--sat').trim()") == '44px')
-    ev('__ullimInsets(0, 0, 0, 60)'); check('insets_change', ev("getComputedStyle(document.documentElement).getPropertyValue('--sal').trim()") == '60px')
-    ev('__ullimInsets(44, 0, 20, 0)')
+    ev('__ullimInsets({ t: 0, r: 0, b: 0, l: 60 })'); check('insets_change', ev("getComputedStyle(document.documentElement).getPropertyValue('--sal').trim()") == '60px')
+    ev('__ullimInsets({ t: 44, r: 0, b: 0, l: 0, kb: 1 })'); check('keyboard_hides_bars', ev("document.documentElement.classList.contains('kb') && (n => !n || getComputedStyle(n).display === 'none' || getComputedStyle(n).visibility === 'hidden')(document.querySelector('.bnav'))"))
+    ev('__ullimInsets({ t: 44, r: 0, b: 20, l: 0, kb: 0 })'); check('keyboard_gone', ev("!document.documentElement.classList.contains('kb') && getComputedStyle(document.querySelector('.bnav')).display !== 'none'"))
     ev("__ullim.openPlayer('lyr')"); settle(pg); pg.wait_for_function("document.querySelectorAll('#lyBody .ly').length > 5", timeout=6000)
     ev("__ullimCommand('seek', '5000')"); time.sleep(.5)
     check('lyric_line', ev("(document.querySelector('.ly.on') || {}).textContent") == '가사 줄 3', ev("(document.querySelector('.ly.on') || {}).textContent"))
@@ -181,6 +182,12 @@ def remote(b):
     st = lambda: ev("(__bridge.filter(x => x[0] === 'widgets').pop() || [])[1]")
     time.sleep(.9); s = st()
     check('widget_state', s and s.get('fxOn') is True and len(s.get('presets', [])) >= 6, s)
+    check('widget_colors', len(s['pal']) == 8 and all(re.fullmatch('#[0-9a-f]{6}', c) for c in s['pal']) and s['glass'] == 255, s)
+    lum = lambda c: sum(w * (v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4) for w, v in zip((.2126, .7152, .0722), (int(c[i:i + 2], 16) / 255 for i in (1, 3, 5))))
+    con = lambda a, b: (max(lum(a), lum(b)) + .05) / (min(lum(a), lum(b)) + .05)
+    P = s['pal']; check('widget_contrast', con(P[2], P[3]) > 4.5 and con(P[6], P[7]) > 4.5 and con(P[0], '#ffffff') > 7 and con(P[4], '#16181d') > 7 and con(P[1], '#ffffff') > 4.5 and con(P[5], '#16181d') > 7, P)
+    ev("__ullim.go('set')"); time.sleep(.4)
+    ev("[...document.querySelectorAll('.srow')].find(r => r.textContent.includes('위젯 바탕')).querySelector('[data-v=glass]').click()"); time.sleep(.3); check('widget_glass', st()['glass'] < 160, st()['glass'])
     ev("__ullimCommand('fx')"); time.sleep(.3)
     check('cmd_fx_off', ev('__ullim.S.fxOn') is False and st()['fxOn'] is False)
     ev("__ullimCommand('fx', 'on')"); time.sleep(.2); check('cmd_fx_on', ev('__ullim.S.fxOn') is True)
@@ -193,6 +200,21 @@ def remote(b):
     ev("__ullimCommand('open', 'fx')"); time.sleep(.5); check('cmd_open_fx', ev('__ullim.NAV.view') == 'fx')
     ev("__ullimCommand('open', 'player')"); settle(pg); check('cmd_open_player', ev('__ullim.PL.open'))
     ev("__ullimCommand('open', 'recent')"); time.sleep(.7); check('cmd_open_recent', ev('__ullim.NAV.view') == (ev('__ullim.recentPl().tracks.length') and 'list' or 'home') and not ev('__ullim.PL.open'), ev('__ullim.NAV.view'))
+    # 음성 비서 '○○ 틀어 줘' · 다른 기기에서 이어서 하기 · 앱이 닫힌 뒤 위젯에서 이어 듣기
+    ev("window.__toasts = []; new MutationObserver(() => __toasts.push(document.getElementById('toast').textContent)).observe(document.getElementById('toast'), { childList: true, characterData: true, subtree: true })")
+    names = ev('__ullim.allSongsPl().tracks.map(t => t.title || t.name)'); cur = lambda: ev('(t => t.title || t.name)(__ullim.engine.deck.track)')
+    want = next(n for n in names if n != cur()); ev(f'__ullimCommand("playQuery", {json.dumps(want)})'); time.sleep(.7)
+    check('cmd_play_query', cur() == want and not ev('__ullim.engine.deck.a.paused'), (cur(), want))
+    ev("__ullimCommand('playQuery', '세상에없는노래')"); time.sleep(.3); check('cmd_play_query_none', cur() == want and ev("__toasts.some(t => t.includes('세상에없는노래'))"), ev('__toasts'))
+    two = next(n for n in names if n != want); o = {'title': two, 'artist': '', 'pos': 9000, 'dur': 20000, 'playing': True, 'preset': 'hall'}
+    ev(f"__ullimCommand('handoff', {json.dumps(json.dumps(o))})"); t0 = time.time()
+    try: pg.wait_for_function('__ullim.engine.deck.a.currentTime > 8.5', timeout=5000)
+    except Exception: pass
+    at = ev('__ullim.engine.deck.a.currentTime')
+    check('cmd_handoff', cur() == two and 8.5 < at < 12 and ev('__ullim.S.preset') == 'hall', (cur(), two, at, ev('__ullim.S.preset'), ev('(a => [a.paused, a.readyState, a.error && a.error.message, a.currentSrc])(__ullim.engine.deck.a)'), time.time() - t0))
+    ev("""__ullimCommand('handoff', JSON.stringify({ title: '없는 곡', artist: 'x', pos: 1 }))"""); time.sleep(.3); check('cmd_handoff_none', cur() == two and ev("__toasts.some(t => t.includes('없는 곡'))"), ev('__toasts'))
+    ev("__ullim.S.lastKey = __ullim.engine.deck.track.key; __ullim.S.lastPos = 6; __ullim.pls && __ullimCommand('stop')"); time.sleep(.2)
+    ev("__ullimPipFail(); __ullimTile(2)"); time.sleep(.2); check('pip_fail_tile_toast', ev("__toasts.some(t => t.includes('작은 창')) || __toasts.some(t => t.includes('빠른 설정'))"), ev('__toasts'))
     # 색: 시스템 색 · 스포이트
     ev("__ullim.S.accent = 'system'; __ullim.applyTheme()"); c = ev("getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()")
     ev("__ullimPalette('#d0503a')"); time.sleep(.1); c2 = ev("getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()")

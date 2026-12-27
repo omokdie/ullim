@@ -6,4 +6,7 @@
         <item name="android:navigationBarColor">@color/panel</item>
         <item name="android:colorAccent">@color/accent</item>
     </style>
+    <!-- 켜는 화면의 밝기: 앱에서 고른 테마를 따라감 (MainActivity.applyBars, 안드로이드 12+) -->
+    <style name="SplashDark" parent="AppTheme" />
+    <style name="SplashLight" parent="AppTheme" />
 </resources>

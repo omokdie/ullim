@@ -7,6 +7,7 @@ build/<버전> 브랜치의 ci/ 폴더를 본다.
   ci/PUBLISH           있으면 (위 확인과 파일이 다 갖춰졌을 때) 초안을 공개 — 태그 v<버전> 이 빌드한 커밋에 생김
 서명 키는 GitHub 에 없다. 서명은 키가 있는 곳에서 build/ApkSign.java 로.
 """
+import glob
 import hashlib
 import json
 import os
@@ -38,7 +39,7 @@ def main():
     ver = json.load(open(os.path.join(ROOT, 'desktop/package.json')))['version']
     vc = re.search(r'^VC=(\d+)$', open(os.path.join(ROOT, 'build/build_android.sh')).read(), re.M).group(1)
     tag = f'v{ver}'
-    bt = os.path.join(os.environ['ANDROID_HOME'], 'build-tools', '34.0.0')
+    bt = sorted(glob.glob(os.path.join(os.environ['ANDROID_HOME'], 'build-tools', '3[6-9]*')), key=lambda p: [int(x) for x in re.findall(r'\d+', os.path.basename(p))])[-1]      # 가장 새 것 (release.yml 이 깔아 둠)
     rel = json.loads(run('gh', 'release', 'view', tag, '--json', 'isDraft,assets'))
     publish = os.path.exists(os.path.join(ROOT, 'ci/PUBLISH'))
     if not rel['isDraft']:

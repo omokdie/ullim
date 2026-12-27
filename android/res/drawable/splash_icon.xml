@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 켜는 화면: 가운데 점에서 물결이 차례로 퍼지는 앱 표시 (안드로이드 12+) -->
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt">
+    <aapt:attr name="android:drawable">
+        <vector android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+            <group android:pivotX="54" android:pivotY="54" android:scaleX="0.66" android:scaleY="0.66">
+                <group android:name="g2" android:pivotX="54" android:pivotY="54" android:scaleX="0.72" android:scaleY="0.72">
+                    <path android:name="l2" android:pathData="M35.23,31.63A29.2,29.2 0 0 0 35.23,76.37" android:strokeWidth="8.25" android:strokeLineCap="round" android:strokeAlpha="0" android:fillColor="#00000000">
+                        <aapt:attr name="android:strokeColor">
+                            <gradient android:type="linear" android:startX="54" android:startY="30.64" android:endX="54" android:endY="77.36">
+                                <item android:offset="0" android:color="#FF22D69B" />
+                                <item android:offset="1" android:color="#FF00B488" />
+                            </gradient>
+                        </aapt:attr>
+                    </path>
+                    <path android:name="r2" android:pathData="M72.77,31.63A29.2,29.2 0 0 1 72.77,76.37" android:strokeWidth="8.25" android:strokeLineCap="round" android:strokeAlpha="0" android:fillColor="#00000000">
+                        <aapt:attr name="android:strokeColor">
+                            <gradient android:type="linear" android:startX="54" android:startY="30.64" android:endX="54" android:endY="77.36">
+                                <item android:offset="0" android:color="#FFF8BE10" />
+                                <item android:offset="0.5" android:color="#FFD6BE00" />
+                                <item android:offset="0.62" android:color="#FF14A6F2" />
+                                <item android:offset="1" android:color="#FF008CFF" />
+                            </gradient>
+                        </aapt:attr>
+                    </path>
+                </group>
+                <group android:name="g1" android:pivotX="54" android:pivotY="54" android:scaleX="0.72" android:scaleY="0.72">
+                    <path android:name="l1" android:pathData="M41.52,40.62A18.3,18.3 0 0 0 41.52,67.38" android:strokeWidth="8.25" android:strokeLineCap="round" android:strokeAlpha="0" android:fillColor="#00000000">
+                        <aapt:attr name="android:strokeColor">
+                            <gradient android:type="linear" android:startX="54" android:startY="39.36" android:endX="54" android:endY="68.64">
+                                <item android:offset="0" android:color="#FF1FD0A6" />
+                                <item android:offset="1" android:color="#FF06BFB0" />
+                            </gradient>
+                        </aapt:attr>
+                    </path>
+                    <path android:name="r1" android:pathData="M66.48,40.62A18.3,18.3 0 0 1 66.48,67.38" android:strokeWidth="8.25" android:strokeLineCap="round" android:strokeAlpha="0" android:fillColor="#00000000">
+                        <aapt:attr name="android:strokeColor">
+                            <gradient android:type="linear" android:startX="54" android:startY="39.36" android:endX="54" android:endY="68.64">
+                                <item android:offset="0" android:color="#FF9CC64A" />
+                                <item android:offset="0.5" android:color="#FF10C4B4" />
+                                <item android:offset="1" android:color="#FF18A2FA" />
+                            </gradient>
+                        </aapt:attr>
+                    </path>
+                </group>
+                <group android:name="g0" android:pivotX="54" android:pivotY="54">
+                    <path android:pathData="M45.5,54a8.5,8.5 0 1 0 17,0a8.5,8.5 0 1 0 -17,0z" android:fillColor="#FF0CB9DE" />
+                </group>
+            </group>
+        </vector>
+    </aapt:attr>
+    <target android:name="g0">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator android:propertyName="scaleX" android:duration="420" android:startOffset="0" android:valueFrom="0.55" android:valueTo="1" android:valueType="floatType" android:interpolator="@interpolator/spring" />
+                <objectAnimator android:propertyName="scaleY" android:duration="420" android:startOffset="0" android:valueFrom="0.55" android:valueTo="1" android:valueType="floatType" android:interpolator="@interpolator/spring" />
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="g1">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator android:propertyName="scaleX" android:duration="460" android:startOffset="70" android:valueFrom="0.72" android:valueTo="1" android:valueType="floatType" android:interpolator="@interpolator/spring" />
+                <objectAnimator android:propertyName="scaleY" android:duration="460" android:startOffset="70" android:valueFrom="0.72" android:valueTo="1" android:valueType="floatType" android:interpolator="@interpolator/spring" />
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="g2">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator android:propertyName="scaleX" android:duration="500" android:startOffset="150" android:valueFrom="0.72" android:valueTo="1" android:valueType="floatType" android:interpolator="@interpolator/spring" />
+                <objectAnimator android:propertyName="scaleY" android:duration="500" android:startOffset="150" android:valueFrom="0.72" android:valueTo="1" android:valueType="floatType" android:interpolator="@interpolator/spring" />
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="l1">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator android:propertyName="strokeAlpha" android:duration="170" android:startOffset="70" android:valueFrom="0" android:valueTo="1" android:valueType="floatType" android:interpolator="@android:interpolator/fast_out_slow_in" />
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="r1">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator android:propertyName="strokeAlpha" android:duration="170" android:startOffset="70" android:valueFrom="0" android:valueTo="1" android:valueType="floatType" android:interpolator="@android:interpolator/fast_out_slow_in" />
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="l2">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator android:propertyName="strokeAlpha" android:duration="190" android:startOffset="150" android:valueFrom="0" android:valueTo="1" android:valueType="floatType" android:interpolator="@android:interpolator/fast_out_slow_in" />
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="r2">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator android:propertyName="strokeAlpha" android:duration="190" android:startOffset="150" android:valueFrom="0" android:valueTo="1" android:valueType="floatType" android:interpolator="@android:interpolator/fast_out_slow_in" />
+            </set>
+        </aapt:attr>
+    </target>
+</animated-vector>

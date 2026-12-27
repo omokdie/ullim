@@ -1,0 +1,63 @@
+# 가상 기기 시험 — APK 를 안드로이드 17(그리고 지난 판)에 깔아 진짜로 켜 봄 (test/android_device.mjs)
+#  · build/** 브랜치(릴리스 전)와 test/** 브랜치(시험만 할 때)에 올리면 돈다. 공개 릴리스는 건드리지 않음
+#  · 그림 · 기록은 이 실행의 Artifacts 에 (android-<API>)
+name: 안드로이드 가상 기기 시험
+
+on:
+  push:
+    branches: ['build/**', 'test/**']
+    paths-ignore: ['ci/**', 'desktop/**', '**.md']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  device:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        api: ['37', '34']
+    steps:
+      - uses: actions/checkout@v5
+      - name: KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+          ls -la /dev/kvm; nproc; free -g | head -2; df -h / | tail -1
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null
+      - name: SDK 도구 · 시스템 그림
+        run: bash build/ci_android_sdk.sh image ${{ matrix.api }}
+      - name: APK 만들기 (시험용 열쇠로 서명)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          SIGN=0 bash build/build_android.sh
+          keytool -genkeypair -keystore "$RUNNER_TEMP/t.jks" -storepass ullimtest -keypass ullimtest -alias t -keyalg RSA -keysize 2048 -validity 100 -dname CN=test 2>/dev/null
+          "$BT/apksigner" sign --ks "$RUNNER_TEMP/t.jks" --ks-pass pass:ullimtest --out new.apk dist/Ullim-*-unsigned.apk
+          gh release download -p 'Ullim-*.apk' -O old.apk || true
+          ls -la ./*.apk
+      - name: 가상 기기 켜기
+        timeout-minutes: 15
+        run: bash test/android_emulator.sh
+      - name: 시험
+        timeout-minutes: 25
+        run: |
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          bash test/android_songs.sh
+          OUT=out PARTS="$(cat test/android_parts 2>/dev/null || true)" node test/android_device.mjs new.apk old.apk
+      - name: 그림 · 기록
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-${{ matrix.api }}
+          path: |
+            out
+            emulator.log
+          retention-days: 7

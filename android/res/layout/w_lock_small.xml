@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One UI 9 잠금 화면 위젯 2×1 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background" android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center_vertical" android:orientation="horizontal" android:paddingStart="8dp" android:paddingEnd="8dp">
+    <ImageView android:id="@+id/w_glyph" android:layout_width="28dp" android:layout_height="28dp" android:src="@drawable/ic_w_ullim" android:contentDescription="@string/app_name" />
+    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:layout_weight="1" android:orientation="vertical">
+        <TextView android:id="@+id/w_title" android:layout_width="match_parent" android:layout_height="wrap_content" android:ellipsize="end" android:maxLines="1" android:text="@string/app_name" android:textColor="#FFFFFFFF" android:textSize="14sp" android:textStyle="bold" android:includeFontPadding="false" />
+        <TextView android:id="@+id/w_sub" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:ellipsize="end" android:maxLines="1" android:text="@string/w_empty" android:textColor="#CCFFFFFF" android:textSize="12sp" android:includeFontPadding="false" />
+    </LinearLayout>
+</LinearLayout>

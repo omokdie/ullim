@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 남은 곳: 오른쪽부터 (secondaryProgress = 전체 - 지난 곳) -->
+    <item android:id="@android:id/secondaryProgress" android:gravity="center_vertical|fill_horizontal" android:height="3dp">
+        <clip android:clipOrientation="horizontal" android:gravity="right">
+            <shape android:shape="rectangle"><corners android:radius="2dp" /><solid android:color="#FFFFFFFF" /></shape>
+        </clip>
+    </item>
+    <!-- 지난 곳: 물결 -->
+    <item android:id="@android:id/progress">
+        <clip android:clipOrientation="horizontal" android:drawable="@drawable/w_wave_line" android:gravity="left" />
+    </item>
+</layer-list>

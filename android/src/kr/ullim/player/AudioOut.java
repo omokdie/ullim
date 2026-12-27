@@ -22,7 +22,7 @@ import java.util.List;
  *    '자동'이면 DAC 가 받는 가장 높은 비트(32 → 24 → 16)와, 앱 출력(보통 48kHz)의 정수배 중 가장 높은
  *    샘플레이트(최대 192kHz)로 연다 → 휴대폰이 16비트 · 48kHz 로 줄이지 않고 그대로 DAC 에 보냄.
  *    (비트 퍼펙트 모드는 앱 소리의 형식이 DAC 형식과 똑같아야 해서 쓰지 않음 — 다른 소리와 섞이지 않게 막히기도 함)
- *  - 권한이 필요 없다. API 34 메서드는 이 빌드의 android.jar(33)에 없어서 리플렉션으로 부른다.
+ *  - 권한이 필요 없다. API 34 메서드는 이름으로 찾아 부른다 (옛 휴대폰에는 없음).
  */
 final class AudioOut {
     final MainActivity a;
@@ -102,9 +102,11 @@ final class AudioOut {
         switch (t) {
             case AudioDeviceInfo.TYPE_USB_DEVICE: case AudioDeviceInfo.TYPE_USB_HEADSET: return 9;
             case AudioDeviceInfo.TYPE_USB_ACCESSORY: return 8;
-            case AudioDeviceInfo.TYPE_WIRED_HEADPHONES: case AudioDeviceInfo.TYPE_WIRED_HEADSET: return 7;
-            case AudioDeviceInfo.TYPE_BLUETOOTH_A2DP: case 26: case 27: return 6;   // 26 · 27 = BLE 헤드셋 · 스피커 (LE Audio)
-            case AudioDeviceInfo.TYPE_HDMI: return 5;
+            case AudioDeviceInfo.TYPE_WIRED_HEADPHONES: case AudioDeviceInfo.TYPE_WIRED_HEADSET: case AudioDeviceInfo.TYPE_LINE_ANALOG: case AudioDeviceInfo.TYPE_LINE_DIGITAL: return 7;
+            case AudioDeviceInfo.TYPE_BLUETOOTH_A2DP: case AudioDeviceInfo.TYPE_BLE_HEADSET: case AudioDeviceInfo.TYPE_BLE_SPEAKER: case AudioDeviceInfo.TYPE_BLE_BROADCAST:      // LE Audio · 오라캐스트
+            case AudioDeviceInfo.TYPE_HEARING_AID: case AudioDeviceInfo.TYPE_BLE_HEARING_AID: return 6;
+            case AudioDeviceInfo.TYPE_HDMI: case AudioDeviceInfo.TYPE_HDMI_ARC: case AudioDeviceInfo.TYPE_HDMI_EARC: case AudioDeviceInfo.TYPE_DOCK: case AudioDeviceInfo.TYPE_DOCK_ANALOG: return 5;
+            case AudioDeviceInfo.TYPE_REMOTE_SUBMIX: return 4;
             case AudioDeviceInfo.TYPE_BUILTIN_SPEAKER: return 1;
             default: return 0;
         }
@@ -112,10 +114,12 @@ final class AudioOut {
     static String kind(int t) {
         switch (t) {
             case AudioDeviceInfo.TYPE_USB_DEVICE: case AudioDeviceInfo.TYPE_USB_HEADSET: case AudioDeviceInfo.TYPE_USB_ACCESSORY: return "usb";
-            case AudioDeviceInfo.TYPE_WIRED_HEADPHONES: case AudioDeviceInfo.TYPE_WIRED_HEADSET: case AudioDeviceInfo.TYPE_LINE_ANALOG: return "wired";
+            case AudioDeviceInfo.TYPE_WIRED_HEADPHONES: case AudioDeviceInfo.TYPE_WIRED_HEADSET: case AudioDeviceInfo.TYPE_LINE_ANALOG: case AudioDeviceInfo.TYPE_LINE_DIGITAL: return "wired";
             case AudioDeviceInfo.TYPE_BLUETOOTH_A2DP: case AudioDeviceInfo.TYPE_BLUETOOTH_SCO: return "bt";
-            case 26: case 27: return "ble";
-            case AudioDeviceInfo.TYPE_HDMI: case AudioDeviceInfo.TYPE_HDMI_ARC: return "hdmi";
+            case AudioDeviceInfo.TYPE_BLE_HEADSET: case AudioDeviceInfo.TYPE_BLE_SPEAKER: case AudioDeviceInfo.TYPE_BLE_BROADCAST: return "ble";
+            case AudioDeviceInfo.TYPE_HEARING_AID: case AudioDeviceInfo.TYPE_BLE_HEARING_AID: return "hearing";      // 보청기 (안드로이드 17 부터 LE 보청기가 따로)
+            case AudioDeviceInfo.TYPE_HDMI: case AudioDeviceInfo.TYPE_HDMI_ARC: case AudioDeviceInfo.TYPE_HDMI_EARC: return "hdmi";
+            case AudioDeviceInfo.TYPE_REMOTE_SUBMIX: return "cast";
             case AudioDeviceInfo.TYPE_BUILTIN_SPEAKER: case AudioDeviceInfo.TYPE_BUILTIN_EARPIECE: return "speaker";
             default: return "other";
         }

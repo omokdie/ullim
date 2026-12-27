@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 홈 화면 위젯 · 작게 (한 줄, 좁게): 앨범 그림이 곧 재생 단추 -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background" android:layout_width="match_parent" android:layout_height="match_parent">
+    <ImageView android:id="@+id/w_bg" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" android:src="@drawable/w_bg" android:tint="@color/w_bg" android:importantForAccessibility="no" />
+    <LinearLayout
+        android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center_vertical" android:orientation="horizontal" android:paddingStart="10dp" android:paddingEnd="12dp">
+        <FrameLayout
+            android:id="@+id/w_play" android:layout_width="50dp" android:layout_height="50dp" android:contentDescription="재생">
+            <ImageView
+                android:id="@+id/w_art" android:layout_width="match_parent" android:layout_height="match_parent"
+                android:scaleType="centerCrop" android:src="@drawable/w_noart" android:importantForAccessibility="no" />
+            <ImageView android:id="@+id/w_play_bg" android:layout_width="32dp" android:layout_height="32dp" android:layout_gravity="center" android:scaleType="fitXY" android:src="@drawable/w_pill" android:tint="@color/w_acc" android:importantForAccessibility="no" />
+            <ImageView android:id="@+id/w_play_ic" android:layout_width="20dp" android:layout_height="20dp" android:layout_gravity="center" android:src="@drawable/ic_n_play" android:tint="@color/w_on" android:importantForAccessibility="no" />
+        </FrameLayout>
+        <LinearLayout
+            android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="10dp" android:layout_weight="1" android:orientation="vertical">
+            <TextView
+                android:id="@+id/w_title" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:ellipsize="end" android:maxLines="1" android:text="@string/app_name" android:textColor="@color/w_text" android:textSize="14sp" android:textStyle="bold" android:includeFontPadding="false" />
+            <TextView
+                android:id="@+id/w_sub" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp"
+                android:ellipsize="end" android:maxLines="1" android:text="@string/w_empty" android:textColor="@color/w_sub" android:textSize="12sp" android:includeFontPadding="false" />
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>

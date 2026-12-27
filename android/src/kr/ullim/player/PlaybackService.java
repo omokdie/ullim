@@ -11,7 +11,6 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.ServiceInfo;
 import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
 import android.graphics.drawable.Icon;
 import android.media.AudioManager;
 import android.media.MediaMetadata;
@@ -21,15 +20,11 @@ import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
 import android.os.SystemClock;
-import android.util.Base64;
 
-import org.json.JSONObject;
-
-/** 백그라운드 재생 유지 + 알림 · 잠금화면 · 이어폰 버튼 조작 */
+/** 백그라운드 재생 유지 + 알림 · 잠금화면 · 이어폰 버튼 조작. 곡 정보는 Now 에서 읽음 */
 public class PlaybackService extends Service {
     static PlaybackService inst;
-    static String lastJson;
-    static boolean stopRequested;
+    static boolean stopRequested, starting;
     static final String CH = "playback";
     static final int NID = 7;
     static final String A_TOGGLE = "kr.ullim.player.TOGGLE", A_NEXT = "kr.ullim.player.NEXT",
@@ -45,9 +40,11 @@ public class PlaybackService extends Service {
     float rate = 1f;
     boolean shuffle;
     String repeat = "all";
-    Bitmap art;
+    Bitmap art;                     // 큰 그림 (잠금 화면 · 미디어 컨트롤)
+    int artSeq = -1;
     final android.os.Handler idle = new android.os.Handler(android.os.Looper.getMainLooper());
     final Runnable idleClose = () -> { if (!playing && !closing) shutdown(); };
+    final Runnable widgetTick = () -> { Widgets.tick(this); tickWidgets(); };
     // 마지막으로 시스템에 알린 것 — 같으면 다시 보내지 않음 (알림을 다시 그리면 SystemUI · 블루투스까지 일이 생겨 배터리 · 발열)
     boolean metaSet, stateSet, notified, statePlaying, stateShuffle;
     long statePos, stateAt;
@@ -74,18 +71,20 @@ public class PlaybackService extends Service {
     }
     final BroadcastReceiver noisy = new Noisy();
 
-    static void update(Context c, String json) {
-        lastJson = json;
+    /** 재생 알림이 떠 있거나 곧 뜸 */
+    static boolean running() { PlaybackService s = inst; return starting || s != null && !s.closing; }
+
+    /** 곡 · 재생 상태가 바뀜 (Now) → 알림 · 잠금 화면. 재생을 시작하면 서비스를 켬 */
+    static void update(Context c) {
         PlaybackService s = inst;
-        if (s != null && !s.closing) { s.apply(json); return; }
+        if (s != null && !s.closing) { s.apply(); return; }
+        if (!Now.hasTrack || !Now.playing) return;
+        stopRequested = false;
         try {
-            JSONObject o = new JSONObject(json);
-            if (o.optBoolean("hasTrack") && o.optBoolean("playing")) {
-                stopRequested = false;
-                Intent i = new Intent(c, PlaybackService.class);
-                if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i); else c.startService(i);
-            }
-        } catch (Exception e) { /* noop */ }
+            Intent i = new Intent(c, PlaybackService.class);
+            if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i); else c.startService(i);
+            starting = true;
+        } catch (Exception e) { /* 앱이 뒤에 있어 지금은 시작할 수 없음 → 화면이 앞에 나올 때 다시 (MainActivity.onStart) */ }
     }
 
     static void stop(Context c) {
@@ -115,10 +114,13 @@ public class PlaybackService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        closing = false;
+        closing = starting = false;
+        if (!notified && Now.hasTrack) { title = Now.title; artist = Now.artist; album = Now.album; playing = Now.playing; shuffle = Now.shuffle; repeat = Now.repeat; }     // 처음 뜨는 알림부터 곡 이름이 보이게
         foreground();   // startForegroundService 뒤에는 무엇보다 먼저 호출해야 한다
         if (stopRequested) { stopRequested = false; shutdown(); return START_NOT_STICKY; }
-        if (lastJson != null) apply(lastJson);
+        apply();
+        Widgets.push(this);
+        tickWidgets();
         String a = intent != null ? intent.getAction() : null;
         if (A_TOGGLE.equals(a)) MainActivity.command("toggle", null);
         else if (A_NEXT.equals(a)) MainActivity.command("next", null);
@@ -129,27 +131,13 @@ public class PlaybackService extends Service {
         return START_NOT_STICKY;
     }
 
-    void apply(String json) {
+    void apply() {
         if (closing) return;
-        final boolean wasPlaying = playing, wasShuffle = shuffle;
+        final boolean wasPlaying = playing, wasShuffle = shuffle, artChanged = artSeq != Now.artSeq;
         final String pt = title, pa = artist, pal = album, prep = repeat;
         final long pdur = dur;
-        boolean artChanged = false;
-        try {
-            JSONObject o = new JSONObject(json);
-            hasTrack = o.optBoolean("hasTrack");
-            playing = o.optBoolean("playing");
-            title = o.optString("title", "울림");
-            artist = o.optString("artist", "");
-            album = o.optString("album", "");
-            pos = o.optLong("position", 0);
-            dur = o.optLong("duration", 0);
-            rate = (float) o.optDouble("rate", 1);
-            if (!(rate > 0.05f && rate < 8f)) rate = 1f;
-            shuffle = o.optBoolean("shuffle", shuffle);
-            repeat = o.optString("repeat", repeat);
-            if (o.has("art")) { art = decode(o.optString("art", "")); artChanged = true; }
-        } catch (Exception e) { /* keep previous */ }
+        hasTrack = Now.hasTrack; playing = Now.playing; title = Now.title; artist = Now.artist; album = Now.album;
+        pos = Now.posNow(); dur = Now.dur; rate = Now.rate; shuffle = Now.shuffle; repeat = Now.repeat; art = Now.art; artSeq = Now.artSeq;
         if (!hasTrack) { shutdown(); return; }
         if (!session.isActive()) session.setActive(true);
         final boolean meta = !metaSet || artChanged || !title.equals(pt) || !artist.equals(pa) || !album.equals(pal) || dur != pdur;
@@ -191,6 +179,12 @@ public class PlaybackService extends Service {
         if (!playing) idle.postDelayed(idleClose, IDLE_CLOSE_MS);
     }
 
+    /** 홈 화면 위젯의 진행 막대: 위젯이 있고 재생 중일 때만 10초마다 (화면이 꺼져 있으면 아무 일도 하지 않음) */
+    void tickWidgets() {
+        idle.removeCallbacks(widgetTick);
+        if (playing && !closing && Widgets.any(this)) idle.postDelayed(widgetTick, 10000);
+    }
+
     int shuffleIcon() { return shuffle ? R.drawable.ic_n_shuffle_on : R.drawable.ic_n_shuffle_off; }
     String shuffleLabel() { return shuffle ? "무작위 재생 끄기" : "무작위 재생"; }
     int repeatIcon() { return "one".equals(repeat) ? R.drawable.ic_n_repeat_one : "off".equals(repeat) ? R.drawable.ic_n_repeat_off : R.drawable.ic_n_repeat_all; }
@@ -226,7 +220,7 @@ public class PlaybackService extends Service {
                 .setOnlyAlertOnce(true)
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
                 .setCategory(Notification.CATEGORY_TRANSPORT);
-        if (art != null) b.setLargeIcon(art);
+        if (Now.cover != null) b.setLargeIcon(Now.cover);       // 큰 그림은 미디어 정보(MediaMetadata)로 — 알림에는 작은 것으로 메모리를 아낌
         // 무작위 · 이전 · 재생 · 다음 · 반복 (가운데 재생을 기준으로 좌우 대칭, 아이콘은 앱과 같은 24dp 벡터) — 접힌 알림에는 이전 · 재생 · 다음
         b.addAction(act(shuffleIcon(), shuffleLabel(), A_SHUFFLE, 14));
         b.addAction(act(R.drawable.ic_n_prev, "이전 곡", A_PREV, 10));
@@ -237,25 +231,6 @@ public class PlaybackService extends Service {
         b.setStyle(new Notification.MediaStyle().setMediaSession(session.getSessionToken()).setShowActionsInCompactView(1, 2, 3));
         if (Build.VERSION.SDK_INT >= 31) b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
         return b.build();
-    }
-
-    static Bitmap decode(String s) {
-        if (s == null || s.isEmpty()) return null;
-        try {
-            int c = s.indexOf(',');
-            byte[] b = Base64.decode(c >= 0 ? s.substring(c + 1) : s, Base64.DEFAULT);
-            // 알림 · 잠금 화면에는 512px 이면 충분 — 크게 풀면 비트맵이 시스템으로 복사될 때마다 메모리
-            BitmapFactory.Options o = new BitmapFactory.Options();
-            o.inJustDecodeBounds = true;
-            BitmapFactory.decodeByteArray(b, 0, b.length, o);
-            int sample = 1;
-            while (Math.max(o.outWidth, o.outHeight) / (sample * 2) >= 512) sample *= 2;
-            o = new BitmapFactory.Options();
-            o.inSampleSize = sample;
-            return BitmapFactory.decodeByteArray(b, 0, b.length, o);
-        } catch (Exception e) {
-            return null;
-        }
     }
 
     void noisy(boolean on) {
@@ -273,16 +248,21 @@ public class PlaybackService extends Service {
     void shutdown() {
         closing = true;
         idle.removeCallbacks(idleClose);
+        idle.removeCallbacks(widgetTick);
         metaSet = stateSet = notified = false;
         noisy(false);
         if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
         if (session != null) session.setActive(false);
         stopForeground(STOP_FOREGROUND_REMOVE);
         stopSelf();
+        Widgets.push(this);             // 이제 위젯 · 빠른 설정의 단추는 앱을 열면서 (Now.direct)
+        Tiles.push(this);
     }
 
     @Override
-    public void onTaskRemoved(Intent rootIntent) {
+    public void onTaskRemoved(Intent rootIntent) {      // '최근 앱'에서 밀어 닫음: 소리도 함께 끝남
+        closing = true;
+        Now.closed(this);
         shutdown();
         super.onTaskRemoved(rootIntent);
     }

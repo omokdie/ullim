@@ -9,8 +9,20 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- 실시간 정보 (안드로이드 16+): 수면 타이머의 남은 시간을 상태 표시줄 · 나우 바에 — 묻지 않는 일반 권한 -->
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+
+    <uses-feature android:name="android.software.picture_in_picture" android:required="false" />
+    <uses-feature android:name="android.software.app_widgets" android:required="false" />
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+
+    <!-- 있는지 물어볼 시스템 화면: 시스템 스포이트 (안드로이드 17) · 출력 전환 창 -->
+    <queries>
+        <intent><action android:name="android.intent.action.OPEN_EYE_DROPPER" /></intent>
+        <package android:name="com.android.systemui" />
+    </queries>
 
     <application
         android:label="@string/app_name"
@@ -18,17 +30,30 @@
         android:roundIcon="@mipmap/ic_launcher"
         android:theme="@style/AppTheme"
         android:allowBackup="true"
+        android:appCategory="audio"
+        android:enableOnBackInvokedCallback="true"
+        android:resizeableActivity="true"
         android:hardwareAccelerated="true">
+
+        <!-- 접는 폰의 접힌 모양 (있는 휴대폰에서만) -->
+        <uses-library android:name="androidx.window.extensions" android:required="false" />
+        <!-- 덱스 · 다른 화면에 연결할 때 앱을 새로 시작하지 않게 (소리가 이어짐) -->
+        <meta-data android:name="com.samsung.android.keepalive.density" android:value="true" />
+        <meta-data android:name="com.samsung.android.multidisplay.keep_process_alive" android:value="true" />
 
         <activity
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTask"
-            android:configChanges="mcc|mnc|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|locale|layoutDirection|colorMode|fontWeightAdjustment"
+            android:supportsPictureInPicture="true"
+            android:configChanges="mcc|mnc|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|locale|layoutDirection|colorMode|fontWeightAdjustment|grammaticalGender|touchscreen|assetsPaths|resourcesUnused"
             android:windowSoftInputMode="adjustResize">
+            <!-- 창 모드(덱스 · 태블릿 · 폴드)로 열 때의 크기 -->
+            <layout android:defaultWidth="440dp" android:defaultHeight="780dp" android:gravity="center" android:minWidth="320dp" android:minHeight="360dp" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.APP_MUSIC" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
@@ -40,11 +65,53 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:scheme="content" android:mimeType="application/ogg" />
             </intent-filter>
+            <!-- 음성 비서: '울림에서 ○○ 틀어 줘' -->
+            <intent-filter>
+                <action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <!-- 빠른 설정 버튼을 길게 누름 -->
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE_PREFERENCES" />
+            </intent-filter>
         </activity>
 
         <service
             android:name=".PlaybackService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
+
+        <!-- 위젯 · 빠른 설정 · 알림 · 작은 창의 단추 -->
+        <receiver android:name=".Cmd" android:exported="false" />
+
+        <receiver android:name=".HomeWidget" android:exported="true" android:label="@string/w_home">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/w_home" />
+        </receiver>
+        <!-- One UI 9 잠금 화면 위젯 -->
+        <receiver android:name=".LockWidget" android:exported="true" android:label="@string/w_lock">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/w_lock" />
+            <meta-data android:name="samsung.appwidget.monotone.info" android:resource="@xml/w_lock_oneui" />
+        </receiver>
+        <!-- 갤럭시 Z 플립 커버 화면 위젯 -->
+        <receiver android:name=".CoverWidget" android:exported="true" android:label="@string/w_cover">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/w_cover" />
+            <meta-data android:name="com.samsung.android.appwidget.provider" android:resource="@xml/w_cover_samsung" />
+        </receiver>
+
+        <service android:name=".PlayTile" android:exported="true" android:label="@string/t_play" android:icon="@drawable/ic_n_play" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
+            <meta-data android:name="android.service.quicksettings.ACTIVE_TILE" android:value="true" />
+            <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="true" />
+            <meta-data android:name="android.service.quicksettings.TILE_CATEGORY" android:value="android.service.quicksettings.CATEGORY_UTILITIES" />
+        </service>
+        <service android:name=".FxTile" android:exported="true" android:label="@string/t_fx" android:icon="@drawable/ic_w_fx" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
+            <meta-data android:name="android.service.quicksettings.ACTIVE_TILE" android:value="true" />
+            <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="true" />
+            <meta-data android:name="android.service.quicksettings.TILE_CATEGORY" android:value="android.service.quicksettings.CATEGORY_UTILITIES" />
+        </service>
     </application>
 </manifest>

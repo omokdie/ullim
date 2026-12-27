@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One UI 9 잠금 화면 위젯이 읽는 속성 (삼성이 문서로 낸 것은 아님 — 다른 앱이 갤럭시 S25 엣지 · One UI 9.0 에서 확인한 방식.
+     이 속성을 모르는 휴대폰에서는 그냥 무시된다) -->
+<resources>
+    <attr name="targetHost" format="integer" />
+    <attr name="widgetSize" format="integer" />
+    <attr name="previewSize" format="integer" />
+    <attr name="widgetStyle" format="integer" />
+    <attr name="allowMultipleSizes" format="boolean" />
+    <attr name="initialLayoutTiny" format="reference" />
+    <attr name="initialLayoutSmall" format="reference" />
+    <attr name="previewLayoutTiny" format="reference" />
+    <attr name="previewLayoutSmall" format="reference" />
+</resources>

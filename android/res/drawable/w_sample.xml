@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 위젯 미리 보기의 앨범 그림 자리 -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item><shape android:shape="rectangle"><corners android:radius="11dp" /><gradient android:angle="315" android:startColor="#FF16C79A" android:centerColor="#FF14A6E8" android:endColor="#FF2F6FC4" /></shape></item>
+    <item android:drawable="@drawable/ic_w_ullim" android:gravity="center" android:width="30dp" android:height="30dp" />
+</layer-list>

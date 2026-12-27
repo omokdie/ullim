@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 1×1(tiny) · 2×1(small). allowMultipleSizes 를 넣으면 고르는 화면에서 하나로 합쳐져 넣지 않음 -->
+<samsung-appwidget-info xmlns:app="http://schemas.android.com/apk/res-auto"
+    app:targetHost="6"
+    app:widgetSize="3"
+    app:initialLayoutTiny="@layout/w_lock_tiny"
+    app:initialLayoutSmall="@layout/w_lock_small"
+    app:previewLayoutTiny="@layout/w_lock_tiny"
+    app:previewLayoutSmall="@layout/w_lock_small" />

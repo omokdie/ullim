@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 위젯: 미리 보기와 처음 놓였을 때의 색 (그 뒤로는 앨범 색을 입힘 — Widgets.java) -->
+    <color name="w_bg">#FFF1F4F9</color>
+    <color name="w_btn">#FFDCE3EE</color>
+    <color name="w_acc">#FF2F6FC4</color>
+    <color name="w_on">#FFFFFFFF</color>
+    <color name="w_text">#FF15181E</color>
+    <color name="w_sub">#B015181E</color>
+    <!-- 위젯 진행 막대 · 그림이 없을 때의 표시. 안드로이드 11 까지는 위젯이 늘 어두운 바탕이라 흰색, 12+ 는 values-v31 · values-night-v31 -->
+    <color name="w_bar">#FFFFFFFF</color>
+    <color name="w_rest">#3DFFFFFF</color>
+    <color name="w_glyph">#D9FFFFFF</color>
+    <color name="s_bg">#FFFFFFFF</color>
+
+    <string name="w_empty">눌러서 음악 듣기</string>
+    <string name="w_home">울림</string>
+    <string name="w_home_desc">재생과 음장 프리셋을 홈 화면에서 바로. 크기를 바꾸면 배치도 바뀌어요.</string>
+    <string name="w_lock">울림</string>
+    <string name="w_lock_desc">지금 듣는 곡과 재생 단추를 잠금 화면에</string>
+    <string name="w_cover">울림</string>
+    <string name="w_cover_desc">접은 채로 재생 · 음장 프리셋</string>
+    <string name="w_sample">듣고 있는 곡</string>
+    <string name="w_sample_sub">가수</string>
+    <string name="t_play">울림 재생</string>
+    <string name="t_fx">울림 음장</string>
+</resources>

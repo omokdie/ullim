@@ -736,7 +736,7 @@ platform.onCommand((c, a) => {
 });
 /* ---------- 앱 밖의 단추: 홈 · 잠금 화면 위젯, 빠른 설정 버튼, 앱 아이콘 길게 누르기, 수면 타이머 알림 ---------- */
 function remote(c, a) {
-  if (c === 'resume') play();
+  if (c === 'resume') { if (P.index < 0 && S.lastKey) restoreLast(S.lastKey, S.lastPos || 0, true).then(ok => { if (!ok) play(); }); else play(); }
   else if (c === 'fx') setFxOn(a === 'on' ? true : a === 'off' ? false : !S.fxOn, { quiet: !uiOn() });
   else if (c === 'preset') { const pr = findPreset(a); if (pr) usePreset(pr, { quiet: !uiOn() }); }
   else if (c === 'sleepAdd') addSleep(clamp(+a || 15, 1, 720));
@@ -746,7 +746,9 @@ function remote(c, a) {
     const p = allSongsPl();
     if (!p.tracks.length) { toast('재생할 곡이 없어요 — 먼저 음악을 추가해 주세요'); return; }
     playIn(p, c === 'playAll' ? 0 : -1, { shuffle: c !== 'playAll' });
-  } else if (c === 'open') {
+  } else if (c === 'playQuery') playQuery(a);
+  else if (c === 'handoff') { try { continueFrom(JSON.parse(a)); } catch (e) { /* 알 수 없는 내용 */ } }
+  else if (c === 'open') {
     if (openModal) openModal();
     if (a === 'player' || a === 'lyr') openPlayer(a === 'lyr' ? 'lyr' : undefined);
     else if (a === 'recent') { const p = recentPl(); if (p.tracks.length) showPlaylist(p); else go('home'); }
@@ -754,17 +756,47 @@ function remote(c, a) {
     else if (VIEWS[a]) go(a);
   }
 }
+/** 음성 비서의 '○○ 틀어 줘': 낱말이 제목 · 가수 · 앨범에 모두 들어 있는 곡. 말이 없으면 이어서 듣기 */
+function playQuery(q) {
+  const ws = q.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!ws.length) { remote('resume', ''); return; }
+  const p = allSongsPl(), text = t => `${displayTitle(t)} ${t.artist || ''} ${t.album || ''}`.toLowerCase();
+  const hit = p.tracks.filter(t => { const s = text(t); return ws.every(w => s.includes(w)); });
+  if (!hit.length) { toast(`'${q}' 곡을 찾지 못했어요`); return; }
+  const same = hit.find(t => displayTitle(t).toLowerCase() === ws.join(' ')) || hit[0];
+  playIn(hit.length > 1 ? virtualPl('v:ask', q, hit, 'ask') : p, 0, { exact: same.key });
+}
+/** 다른 기기(안드로이드 17 '이어서 하기')에서 듣던 곡: 이 기기의 보관함에서 같은 곡을 찾아 그 위치부터 */
+function continueFrom(o) {
+  const n = s => (s || '').toLowerCase().replace(/[\s\-_.,'"()[\]]+/g, '');
+  const p = allSongsPl(), same = p.tracks.filter(t => n(displayTitle(t)) === n(o.title));
+  const t = same.find(x => n(x.artist) === n(o.artist)) || same.find(x => !x.artist || !o.artist) || null;
+  if (!t) { toast(`이 기기에 없는 곡이에요${o.title ? ` — ${o.title}` : ''}`); return; }        // 음악 파일은 옮겨지지 않음
+  playPl = p; list = p.tracks; order = []; P.index = -1;
+  playIndex(list.findIndex(x => x.key === t.key), { autoplay: o.playing !== false, startAt: Math.max(0, (+o.pos || 0) / 1000) });
+  if (o.preset) { const pr = findPreset(o.preset); if (pr) usePreset(pr, { quiet: true }); }
+  toast('다른 기기에서 듣던 곡을 이어서 들어요');
+}
 const findPreset = id => SOUND_PRESETS.find(p => p.id === id) || userPresets.find(p => p.id === id);
 const usePreset = (pr, o) => (SOUND_PRESETS.includes(pr) ? applySoundPreset(pr, o) : applyUserPreset(pr, o));
 /* 위젯 · 빠른 설정에 보여 줄 음장 상태: 켜짐 · 고른 프리셋 · 위젯에 늘어놓을 프리셋(원음, 내 프리셋, 많이 쓰는 것) · 앨범 색. 바뀐 것이 있을 때만 모아서 한 번 */
 const WID = { t: 0, sig: '' };
+const WID_NAME = { phones: '헤드폰', bassup: '저음', clear: '선명', vocal: '보컬', night: '야간', eight: '8D' };      // 위젯의 좁은 칸에 맞춘 짧은 이름
+/** 위젯 색: 어두운 화면의 바탕 · 단추 · 강조 · 강조 위 글자, 밝은 화면의 같은 넷 */
+function widgetColors() {
+  const c = P.color || ACCENTS[S.accent] || (S.accent === 'system' ? SYS.color : S.accentColor) || ACCENTS.blue;
+  const d = tone(c, 0.8, 0.86, 0.05, 0.14), l = tone(c, 0.46, 0.55, 0.05, 0.16);
+  return [tone(c, 0.23, 0.25, 0.015, 0.035), tone(c, 0.34, 0.36, 0.02, 0.05), d, inkOn(d), tone(c, 0.955, 0.965, 0.006, 0.016), tone(c, 0.895, 0.91, 0.014, 0.032), l, inkOn(l)];
+}
+/** 위젯 바탕의 진하기 */
+const WID_GLASS = { solid: 255, half: 190, glass: 110 };
 function pushWidgets() {
   if (!platform.widgets || WID.t) return;
   WID.t = setTimeout(() => {
     WID.t = 0;
     const pick = [...new Set([SOUND_PRESETS[0], ...userPresets.slice(0, 3), ...['phones', 'bassup', 'clear', 'hall', 'vocal', 'night', 'eight'].map(findPreset)])];
     const cur = S.preset && findPreset(S.preset);
-    const o = { fxOn: !!S.fxOn, fx: activeFxCount(), preset: S.preset || '', presetName: cur ? cur.name : '', presets: pick.map(p => ({ id: p.id, name: p.name })), color: P.color || '' };
+    const o = { fxOn: !!S.fxOn, fx: activeFxCount(), preset: S.preset || '', presetName: cur ? cur.name : '', presets: pick.filter(Boolean).map(p => ({ id: p.id, name: WID_NAME[p.id] || p.name })), pal: widgetColors(), glass: WID_GLASS[S.widBg] || 255 };
     const sig = JSON.stringify(o);
     if (sig !== WID.sig) { WID.sig = sig; platform.widgets(o); }
   }, 80);
@@ -2970,10 +3002,14 @@ function sysGroup() {
   if (!Y) return '';
   const rows = [], btn = (label, fn) => el('button', { class: 'btn', onclick: fn }, label);
   const act = (what, arg) => { if (!platform.sysAct(what, arg)) toast('이 기기에서는 열 수 없어요'); };
-  if (Y.live) rows.push(srow('수면 타이머를 실시간 정보로', Y.live === 'blocked' ? '남은 시간을 상태 표시줄 · 잠금 화면(나우 바)에 띄워요 · 지금은 시스템 설정에서 꺼져 있어요' : '남은 시간을 상태 표시줄 · 잠금 화면(나우 바)에 띄우고, 알림에서 15분 더 · 끄기를 눌러요',
-    Y.live === 'blocked' ? btn('설정 열기', () => act('liveSettings')) : null, switchEl(S.liveSleep !== false, v => { S.liveSleep = v; saveSettings(); platform.opt('liveSleep', v); }, '수면 타이머를 실시간 정보로')));
+  if (Y.live) {
+    const where = Y.promoted ? (Y.oneui ? '상태 표시줄 · 잠금 화면의 나우 바' : '상태 표시줄 · 잠금 화면') : '알림';
+    rows.push(srow(Y.promoted ? '수면 타이머를 실시간 정보로' : '수면 타이머 알림', `남은 시간을 ${where}에 띄우고, 거기서 15분 더 · 끄기를 눌러요${Y.live === 'blocked' ? ' · 지금은 시스템 설정에서 꺼져 있어요' : ''}`,
+      Y.live === 'blocked' ? btn('설정 열기', () => act('liveSettings')) : null, switchEl(S.liveSleep !== false, v => { S.liveSleep = v; saveSettings(); platform.opt('liveSleep', v); }, '수면 타이머 알림')));
+  }
   if (Y.pip) rows.push(srow('다른 앱으로 갈 때 가사 띄우기', '재생 화면을 보다가 홈으로 나가면 가사가 작은 창으로 떠 있어요 · 재생 화면의 단추로도 띄울 수 있어요', switchEl(!!S.pipAuto, v => { S.pipAuto = v; saveSettings(); pushPip(); }, '다른 앱으로 갈 때 가사 띄우기')));
   if (Y.widgets) rows.push(srow('홈 화면 위젯', '재생 · 음장 프리셋을 홈 화면에서 바로 · 크기를 바꾸면 배치도 바뀌어요', btn('추가', () => act('pinWidget'))));
+  if (Y.widgets) rows.push(srow('위젯 바탕', '색은 지금 듣는 곡의 앨범 색을 따라가요', segmented([['solid', '진하게'], ['half', '반투명'], ['glass', '유리']], S.widBg || 'solid', v => { S.widBg = v; saveSettings(); pushWidgets(); })));
   if (Y.lockWidget) rows.push(srow('잠금 화면 위젯', '잠금 화면을 길게 눌러 편집 → 위젯에서 울림을 골라 주세요 (One UI 9)'));
   if (Y.coverWidget) rows.push(srow('커버 화면 위젯', '접은 채로 듣기: 설정 → 커버 화면 → 위젯에서 울림을 켜 주세요'));
   if (Y.tiles) rows.push(srow('빠른 설정 버튼', '알림창을 내려 재생 · 음장을 바로 켜고 꺼요', btn('재생', () => act('addTile', 'play')), btn('음장', () => act('addTile', 'fx'))));
@@ -3726,7 +3762,8 @@ if (platform.pip && platform.pip.controls) {                      // PC: 창 안
   $('pipCtl').append(b('prev', '이전 곡', () => prev()), el('button', { class: 'play', id: 'pipPlay', title: '재생 / 일시정지', 'aria-label': '재생', onclick: () => togglePlay() }, playGlyph()), b('next', '다음 곡', () => next()), b('expand', '원래 크기로', () => platform.pip.exit()));
 }
 $('pipArt').onclick = () => { if (platform.pip && platform.pip.exit) platform.pip.exit(); };
-if (platform.onPip) platform.onPip(on => PIP.set(on));
+if (platform.onPip) platform.onPip((on, fail) => { if (fail) toast('작은 창을 띄울 수 없어요 — 휴대폰 설정에서 울림의 “화면 속 화면(PIP)”을 허용해 주세요'); PIP.set(on); });
+if (platform.onTile) platform.onTile(r => { if (r === 2 || r === 1) toast(r === 2 ? '빠른 설정에 넣었어요' : '이미 빠른 설정에 있어요'); });
 /** 안드로이드에 '다른 앱으로 갈 때 저절로 작은 창으로' 를 알림 — 설정을 켰고 재생 화면을 보며 듣는 중일 때만 */
 function pushPip() { if (platform.pip && platform.pip.auto) platform.pip.auto(!!S.pipAuto && PL.open && isPlaying()); }
 
@@ -3918,6 +3955,17 @@ window.addEventListener('pointerdown', wake, { once: true, capture: true });
 window.addEventListener('keydown', wake, { once: true, capture: true });
 
 /* ======================= 시작 ======================= */
+/** 마지막에 듣던 곡을 그 위치에 (그 곡이 지금 목록에 없으면 — 홈의 최근 · 장르에서 튼 곡 — 그 곡이 든 플레이리스트에서) */
+async function restoreLast(key, pos, autoplay) {
+  let i = list.findIndex(t => t.key === key);
+  if (i < 0) {
+    const pl = pls.find(p => p.tracks.some(t => t.key === key));
+    if (pl) { playPl = pl; list = pl.tracks; order = []; i = list.findIndex(t => t.key === key); }
+  }
+  if (i < 0) return false;
+  await playIndex(i, { autoplay, startAt: pos });
+  return true;
+}
 async function init() {
   // 안드로이드: 화면 엔진(렌더러)이 죽어 앱이 화면을 새로 띄운 것이면, 듣던 곡을 그 위치부터 바로 이어서 재생 (이어 듣기 설정과 상관없이)
   const hint = platform.resumeHint ? platform.resumeHint() : null;
@@ -3931,14 +3979,7 @@ async function init() {
   updateBadges();
   await engine.applyAll(S.fx, S.eq, !S.fxOn);
   if (!engine.workletSupported) toast('이 기기에서는 일부 음장 효과를 쓸 수 없어요');
-  if (resumeKey && P.index < 0) {   // 그사이 사용자가 다른 곡을 틀었으면 건드리지 않음
-    let i = list.findIndex(t => t.key === resumeKey);
-    if (i < 0) {                     // 홈(최근 · 장르)에서 튼 곡이었으면 그 곡이 든 플레이리스트에서
-      const pl = pls.find(p => p.tracks.some(t => t.key === resumeKey));
-      if (pl) { playPl = pl; list = pl.tracks; order = []; i = list.findIndex(t => t.key === resumeKey); }
-    }
-    if (i >= 0) await playIndex(i, { autoplay: !!hint, startAt: resumePos });
-  }
+  if (resumeKey && P.index < 0) await restoreLast(resumeKey, resumePos, !!hint);   // 그사이 사용자가 다른 곡을 틀었으면 건드리지 않음
   renderNowPlaying();
   queueMeta(list.filter(t => !t.tagged));
   if (platform.startupFiles) { try { const items = await platform.startupFiles(); if (items.length) addItems(items, { play: true }); } catch (e) { /* noop */ } }

@@ -95,13 +95,17 @@ function androidPlatform() {
   };
   W.__ullimCommand = (c, a) => emitCmd(c, a);
   W.__ullimOpen = json => { try { emitOpen(JSON.parse(json)); } catch (e) { /* noop */ } };
-  const netFns = [], outFns = [], pipFns = [], colorFns = [];
+  const netFns = [], outFns = [], pipFns = [], colorFns = [], tileFns = [];
   const has = m => typeof A[m] === 'function';
   const json = (m, d) => { try { return JSON.parse(A[m]() || 'null') || d; } catch (e) { return d; } };
   const root = document.documentElement;
   /* 화면 가장자리(상태 표시줄 · 카메라 구멍 · 아래 손짓 막대 · 접는 자리): 앱이 알려 준 값을 CSS 로 — env(safe-area-inset-*) 는 웹뷰 판마다 달라서 */
-  const setInsets = o => { if (!o) return; for (const [k, v] of [['--sat', o.t], ['--sar', o.r], ['--sab', o.b], ['--sal', o.l]]) if (v != null) root.style.setProperty(k, v + 'px'); };
-  W.__ullimInsets = (t, r, b, l) => setInsets({ t, r, b, l });
+  const setInsets = o => {
+    if (!o) return;
+    for (const [k, v] of [['--sat', o.t], ['--sar', o.r], ['--sab', o.b], ['--sal', o.l]]) if (v != null) root.style.setProperty(k, v + 'px');
+    root.classList.toggle('kb', !!o.kb);                      // 자판이 올라와 있음 → 아래 메뉴 · 재생 막대가 자리를 내줌
+  };
+  W.__ullimInsets = setInsets;
   if (has('insets')) setInsets(json('insets', null));
   /* 접는 폰: 반쯤 접어 세우면(위 절반 · 아래 절반) 재생 화면이 위에는 그림 · 가사, 아래에는 단추로 나뉨 */
   const setFold = o => {
@@ -111,6 +115,8 @@ function androidPlatform() {
     W.dispatchEvent(new Event('resize'));
   };
   W.__ullimFold = o => { try { setFold(typeof o === 'string' ? JSON.parse(o) : o); } catch (e) { /* noop */ } };
+  W.__ullimPipFail = () => { for (const f of pipFns) { try { f(false, true); } catch (e) { console.warn(e); } } };
+  W.__ullimTile = r => { for (const f of tileFns) { try { f(r); } catch (e) { /* noop */ } } };
   W.__ullimPip = on => { for (const f of pipFns) { try { f(!!on); } catch (e) { console.warn(e); } } };
   W.__ullimPalette = c => { for (const f of colorFns) { try { f(c || null); } catch (e) { /* noop */ } } };
   W.__ullimNet = t => { for (const f of netFns) { try { f(t); } catch (e) { /* noop */ } } };
@@ -150,6 +156,7 @@ function androidPlatform() {
     widgets: has('widgets') ? o => { try { A.widgets(JSON.stringify(o)); } catch (e) { /* noop */ } } : null,
     pip: has('pip') && json('sys', {}).pip ? { enter: () => { try { A.pip('enter'); } catch (e) { /* noop */ } }, auto: v => { try { A.pip(v ? 'auto' : 'manual'); } catch (e) { /* noop */ } } } : null,
     onPip: f => pipFns.push(f),
+    onTile: f => tileFns.push(f),
     systemColor: f => { colorFns.push(f); if (has('palette')) { try { const c = A.palette(); if (c) f(c); } catch (e) { /* noop */ } } },
     // 화면의 아무 곳에서나 색 뽑기 (안드로이드 17 시스템 스포이트) → '#rrggbb', 고르지 않으면 null
     eyeDropper: json('sys', {}).eyeDropper ? () => call('eyeDropper') : null,

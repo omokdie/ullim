@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One UI 9 잠금 화면 위젯 1×1 -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background" android:layout_width="match_parent" android:layout_height="match_parent">
+    <ImageView android:id="@+id/w_ring" android:layout_width="match_parent" android:layout_height="match_parent" android:layout_margin="3dp" android:scaleType="fitCenter" android:src="@drawable/w_ring" android:importantForAccessibility="no" />
+    <ImageView android:id="@+id/w_glyph" android:layout_width="30dp" android:layout_height="30dp" android:layout_gravity="center" android:src="@drawable/ic_w_ullim" android:contentDescription="@string/app_name" />
+</FrameLayout>

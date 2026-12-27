@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 음장 프리셋 하나 -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/w_chip" android:layout_width="wrap_content" android:layout_height="match_parent" android:layout_marginStart="3dp" android:layout_marginEnd="3dp" android:layout_weight="1" android:background="@drawable/w_press">
+    <ImageView android:id="@+id/w_chip_bg" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" android:src="@drawable/w_pill" android:tint="@color/w_btn" android:importantForAccessibility="no" />
+    <TextView android:id="@+id/w_chip_t" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="center" android:layout_marginStart="10dp" android:layout_marginEnd="10dp" android:ellipsize="end" android:maxLines="1" android:textColor="@color/w_text" android:textSize="13sp" android:textStyle="bold" android:includeFontPadding="false" />
+</FrameLayout>

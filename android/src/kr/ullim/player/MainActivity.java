@@ -8,7 +8,7 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.AssetFileDescriptor;
 import android.database.Cursor;
-import android.graphics.Color;
+import android.content.res.Configuration;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
@@ -20,8 +20,10 @@ import android.os.Looper;
 import android.provider.DocumentsContract;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
+import android.service.quicksettings.TileService;
+import android.view.KeyboardShortcutGroup;
+import android.view.Menu;
 import android.view.View;
-import android.view.Window;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -47,7 +49,7 @@ import java.util.Map;
 public class MainActivity extends Activity {
     static final String HOST = "appassets.androidplatform.net";
     static final String ORIGIN = "https://" + HOST;
-    static final int REQ_FILES = 11, REQ_TREE = 12, REQ_PERM_AUDIO = 21;
+    static final int REQ_FILES = 11, REQ_TREE = 12, REQ_EYE = 13, REQ_PERM_AUDIO = 21, REQ_PERM_NOTI = 22;
     static final String[] AUDIO_EXT = {"mp3", "m4a", "m4b", "mp4", "aac", "flac", "ogg", "oga", "opus", "wav", "wave", "webm", "weba", "mka",
         "ape", "wv", "tta", "dsf", "dff", "wma", "aif", "aiff", "aifc", "ac3", "eac3", "dts", "mp2", "mpc", "tak", "shn", "caf", "w64"};   // 뒤쪽은 코덱 엔진(FFmpeg wasm)으로
 
@@ -59,21 +61,27 @@ public class MainActivity extends Activity {
     final Handler main = new Handler(Looper.getMainLooper());
     String appVersion = "1";
     WebView web;
-    String reqFiles, reqTree, reqScan, pendingOpen;
-    boolean pageReady;
+    String reqFiles, reqTree, reqScan, reqEye, pendingOpen;
+    final List<String[]> pendingCmd = new ArrayList<>();      // 화면이 준비되기 전에 온 명령 (위젯 · 앱 아이콘 메뉴로 앱을 열 때)
+    volatile boolean pageReady;
     AudioOut audioOut;              // 고음질 출력 (DAC)
+    Screen scr;                     // 가장자리 · 뒤로 가기 · 작은 창 · 진동 등 안드로이드 판마다 다른 것
+    String lastPalette = "";
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         try { appVersion = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception e) { /* noop */ }
         instance = this;
-        Window w = getWindow();
-        w.setStatusBarColor(0xFF171A1F);
-        w.setNavigationBarColor(0xFF171A1F);
+        Now.load(this);
+        SleepLive.on = prefs().getBoolean("liveSleep", true);
+        scr = new Screen(this);
+        final int bg = prefs().getInt("bg", 0xFF0F1114);       // 지난번에 쓰던 화면 바탕 (밝게 쓰는 사람에게 검은 화면이 번쩍이지 않게)
 
         web = new WebView(this);
-        web.setBackgroundColor(0xFF0F1114);
+        web.setBackgroundColor(bg);
+        scr.root.setBackgroundColor(bg);
+        scr.bars(String.format("#%06x", bg & 0xFFFFFF), prefs().getBoolean("light", false));
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
@@ -87,8 +95,10 @@ public class MainActivity extends Activity {
         web.setWebViewClient(new Client(this));
         web.setWebChromeClient(new WebChromeClient());
         web.addJavascriptInterface(new Bridge(this), "UllimAndroid");
-        setContentView(web);
+        scr.root.addView(web, new android.widget.FrameLayout.LayoutParams(-1, -1));
+        setContentView(scr.root);
         web.loadUrl(ORIGIN + "/index.html");
+        scr.attach();
         watchNetwork();
         try { audioOut = new AudioOut(this); } catch (Exception e) { audioOut = null; }
         if (state == null) {
@@ -97,17 +107,23 @@ public class MainActivity extends Activity {
         }
     }
 
+    android.content.SharedPreferences prefs() { return getSharedPreferences("ullim", MODE_PRIVATE); }
+
+    /** 화면을 다시 만들 때(배경 화면 색 · 글꼴이 바뀜 등): 재생 중이었으면 이어 틀 위치를 남김 */
+    static void hint() {
+        final PlaybackService s = PlaybackService.inst;
+        if (resumeHint == null && s != null && !s.closing && Now.playing) resumeHint = "{\"pos\":" + Now.posNow() + "}";
+    }
+
     /** 화면 엔진이 죽었을 때: 재생 중이었으면 이어 틀 위치를 남김. 2분 안에 4번째로 죽으면(메모리가 계속 모자람) 더는 자동으로 틀지 않음 */
     void keepPlaying() {
         final long now = android.os.SystemClock.elapsedRealtime();
         goneAt[goneN % goneAt.length] = now;
         goneN++;
         final boolean looping = goneN >= goneAt.length && now - goneAt[goneN % goneAt.length] < 120000L;
-        final PlaybackService s = PlaybackService.inst;
         resumeHint = null;
-        if (s == null || s.closing || !s.statePlaying || looping) return;
-        final long pos = s.statePos + (long) ((now - s.stateAt) * s.stateRate);
-        resumeHint = "{\"pos\":" + Math.max(0L, pos) + "}";
+        if (looping) { Now.playing = false; return; }
+        hint();
     }
 
     /** 1.1.0 이 받아 두었을 수 있는 업데이트 파일 정리 (1.1.1 부터 앱이 직접 설치하지 않음) */
@@ -126,19 +142,64 @@ public class MainActivity extends Activity {
         handleIntent(intent);
     }
 
+    /** 안드로이드 12 까지. 그 뒤로는 Screen 이 뒤로 가기 몸짓을 받음 (미리 보기 포함) */
     @Override
-    public void onBackPressed() {
-        web.evaluateJavascript("window.__ullimBack ? window.__ullimBack() : false", v -> {
-            if (!"true".equals(v)) moveTaskToBack(true);
-        });
+    public void onBackPressed() { scr.back(); }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        if (Now.playing && Now.alive() && PlaybackService.inst == null) PlaybackService.update(this);     // 뒤에서 재생을 시작해 알림을 못 띄웠던 때
+    }
+
+    /* ---------------- 떠 있는 작은 창 ---------------- */
+    @Override
+    protected void onUserLeaveHint() {
+        super.onUserLeaveHint();
+        if (Build.VERSION.SDK_INT < 31 && scr.pipAuto && Now.playing) scr.pip("enter");      // 12 부터는 시스템이 알아서 (setAutoEnterEnabled)
+    }
+    @Override
+    public void onPictureInPictureModeChanged(boolean in, Configuration c) {
+        super.onPictureInPictureModeChanged(in, c);
+        scr.pipState(in);
+    }
+    /** 안드로이드 15+: 작아지기 시작할 때 미리 작은 창 모습으로 바꿔 두면 전환이 매끄러움 */
+    @Override
+    public void onPictureInPictureUiStateChanged(android.app.PictureInPictureUiState s) {
+        super.onPictureInPictureUiStateChanged(s);
+        if (Build.VERSION.SDK_INT >= 35 && s.isTransitioningToPip()) scr.pipState(true);
     }
 
     @Override
+    public void onConfigurationChanged(Configuration c) {
+        super.onConfigurationChanged(c);
+        final String p = scr.palette();
+        if (!p.equals(lastPalette)) { lastPalette = p; js("window.__ullimPalette && window.__ullimPalette(" + JSONObject.quote(p) + ")"); }
+    }
+
+    @Override
+    public void onProvideKeyboardShortcuts(List<KeyboardShortcutGroup> out, Menu m, int device) {
+        super.onProvideKeyboardShortcuts(out, m, device);
+        Screen.keys(out);
+    }
+
+    /** 안드로이드 17: 가까이 있는 태블릿 등에서 이어 듣기 — 지금 곡의 정보만 넘김 (음악 파일은 보내지 않음) */
+    @Override
+    public android.app.HandoffActivityData onHandoffActivityDataRequested(android.app.HandoffActivityDataRequestInfo i) { return Screen.V37.data(this); }
+
+    /** 곡 · 재생 상태가 바뀜 (Now) */
+    void onNow() { scr.onNow(); if (SleepLive.songEnd) SleepLive.refresh(this); }
+
+    @Override
     protected void onDestroy() {
+        final boolean remake = isChangingConfigurations();
+        if (remake) hint();
+        scr.release();
         if (netCb != null) { try { getSystemService(ConnectivityManager.class).unregisterNetworkCallback(netCb); } catch (Exception e) { /* noop */ } netCb = null; }
         if (audioOut != null) { audioOut.release(); audioOut = null; }   // USB DAC 형식을 안드로이드 기본으로 되돌림
-        if (isFinishing()) PlaybackService.stop(this);
+        pageReady = false;
         if (instance == this) instance = null;
+        if (!remake) { Now.closed(getApplicationContext()); PlaybackService.stop(this); }                     // 소리도 함께 끝남
         if (web != null) { web.destroy(); web = null; }
         super.onDestroy();
     }
@@ -192,6 +253,7 @@ public class MainActivity extends Activity {
     static void command(String cmd, String arg) {
         MainActivity a = instance;
         if (a == null) return;
+        if (!a.pageReady) { a.pendingCmd.add(new String[]{cmd, arg}); return; }
         a.js("window.__ullimCommand && window.__ullimCommand(" + JSONObject.quote(cmd) + "," + (arg == null ? "null" : JSONObject.quote(arg)) + ")");
     }
 
@@ -204,8 +266,39 @@ public class MainActivity extends Activity {
         }
         @JavascriptInterface
         public void nowPlaying(final String json) {
-            a.main.post(() -> PlaybackService.update(a, json));
+            Now.push(a, json);
         }
+        /** 음장 상태 · 위젯 색 (위젯 · 빠른 설정에 보여 줄 것) */
+        @JavascriptInterface
+        public void widgets(final String json) { a.main.post(() -> Now.pushFx(a, json)); }
+        /** 수면 타이머 (남은 시간을 실시간 정보로) */
+        @JavascriptInterface
+        public void sleep(final String json) { a.main.post(() -> SleepLive.set(a, json)); }
+        /** 화면 가장자리 {t,r,b,l} (CSS px) — 바뀌면 __ullimInsets 로 */
+        @JavascriptInterface
+        public String insets() { return a.scr.insets; }
+        /** 화면이 움직이는 중('fast')인지 잠잠한지('calm') → 화면 주사율 */
+        @JavascriptInterface
+        public void pace(final String p) { a.main.post(() -> a.scr.pace(p)); }
+        /** 앱 안에서 뒤로 갈 곳이 있는지 → 뒤로 가기 미리 보기를 앱이 할지, 시스템이 홈을 비춰 줄지 */
+        @JavascriptInterface
+        public void backState(final boolean can) { a.main.post(() -> a.scr.backState(can)); }
+        /** 떠 있는 작은 창: 'enter' 지금 · 'auto' 다른 앱으로 갈 때 저절로 · 'manual' */
+        @JavascriptInterface
+        public void pip(final String mode) { a.main.post(() -> a.scr.pip(mode)); }
+        /** 시스템 색 (배경 화면에서 뽑은 색) '#rrggbb' 또는 "" */
+        @JavascriptInterface
+        public String palette() { return a.lastPalette = a.scr.palette(); }
+        /** 시스템의 출력 전환 창 */
+        @JavascriptInterface
+        public boolean outputSwitcher() { return a.scr.outputs(); }
+        /** 이 기기에서 되는 것 (설정 화면) */
+        @JavascriptInterface
+        public String sys() { return a.scr.sys(); }
+        @JavascriptInterface
+        public boolean sysAct(final String what, final String arg) { return a.scr.act(what, arg); }
+        @JavascriptInterface
+        public void opt(final String key, final boolean on) { a.main.post(() -> a.option(key, on)); }
         @JavascriptInterface
         public void setSystemBars(final String color, final boolean light) {
             a.main.post(() -> a.applyBars(color, light));
@@ -251,11 +344,9 @@ public class MainActivity extends Activity {
         /** USB DAC 형식: "auto"(최고 품질) · "off"(안드로이드 기본) · "<샘플레이트>/<인코딩>" */
         @JavascriptInterface
         public void setHiRes(final String mode) { a.main.post(() -> { if (a.audioOut != null) a.audioOut.setMode(mode); }); }
-        /** 곡을 길게 눌러 여러 곡 고르기를 시작할 때: 손에 '툭' (권한 필요 없음, 시스템 '터치 진동' 설정을 따름) */
+        /** 손끝 진동: long 길게 누름 · tick 한 칸 · on/off 스위치 · drag 집음 · edge 넘어가는 지점 (권한 필요 없음, 시스템 '터치 진동' 설정을 따름) */
         @JavascriptInterface
-        public void haptic() {
-            a.main.post(() -> { if (a.web != null) a.web.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); });
-        }
+        public void haptic(final String kind) { a.main.post(() -> a.scr.haptic(kind)); }
         /** 화면 엔진이 죽어 새로 띄운 화면이면 그때 재생 위치 (한 번만) — 아니면 "" */
         @JavascriptInterface
         public String resumeHint() { String h = MainActivity.resumeHint; MainActivity.resumeHint = null; return h != null ? h : ""; }
@@ -275,12 +366,42 @@ public class MainActivity extends Activity {
         else if ("pickFiles".equals(method)) pickFiles(id);
         else if ("pickFolder".equals(method)) pickFolder(id);
         else if ("scanLibrary".equals(method)) scanLibrary(id);
+        else if ("eyeDropper".equals(method)) eyeDropper(id);
         else reject(id, "unknown method");
     }
 
     void onPageReady() {
         pageReady = true;
         if (pendingOpen != null) { js("window.__ullimOpen && window.__ullimOpen(" + JSONObject.quote(pendingOpen) + ")"); pendingOpen = null; }
+        for (String[] c : pendingCmd) command(c[0], c[1]);
+        pendingCmd.clear();
+        Widgets.push(this);
+        Tiles.push(this);
+        main.postDelayed(() -> { if (Now.alive() && Now.cover != null) Widgets.preview(getApplicationContext()); }, 20000);
+    }
+
+    /** 앱 설정에서 켜고 끄는 것 (화면 쪽에 저장되어 있고, 켤 때마다 알려 줌) */
+    void option(String key, boolean on) {
+        if ("liveSleep".equals(key)) { SleepLive.on = on; prefs().edit().putBoolean("liveSleep", on).apply(); if (!on || askNotifications()) SleepLive.refresh(this); }
+        else if ("handoff".equals(key)) { scr.handoff = on; scr.onNow(); }
+    }
+
+    /** 알림 권한 (안드로이드 13+): 수면 타이머 알림을 처음 쓸 때 한 번만 물음. 재생 알림은 권한 없이도 미디어 컨트롤에 나옴. true = 지금 알림을 띄워도 됨 */
+    boolean askNotifications() {
+        if (Build.VERSION.SDK_INT < 33 || checkSelfPermission("android.permission.POST_NOTIFICATIONS") == PackageManager.PERMISSION_GRANTED) return true;
+        if (askedNotifications(this)) return true;        // 이미 물었음: 시스템이 알아서 숨김
+        prefs().edit().putBoolean("askedNoti", true).apply();
+        requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, REQ_PERM_NOTI);
+        return false;
+    }
+    static boolean askedNotifications(android.content.Context c) { return c.getSharedPreferences("ullim", MODE_PRIVATE).getBoolean("askedNoti", false); }
+
+    /** 화면 아무 곳에서나 색 뽑기 (안드로이드 17 시스템 스포이트) */
+    void eyeDropper(String id) {
+        if (reqEye != null) resolve(reqEye, "null");
+        reqEye = id;
+        try { startActivityForResult(Screen.eyeDropper(), REQ_EYE); }
+        catch (Exception e) { reqEye = null; reject(id, "이 기기에서는 쓸 수 없어요"); }
     }
 
     /** 가사 · 업데이트 확인용: LRCLIB, 커뮤니티 가사 목록 · 업데이트 정보(GitHub) 주소만 허용 */
@@ -358,18 +479,14 @@ public class MainActivity extends Activity {
     }
 
     void applyBars(String hex, boolean light) {
-        int c;
-        try { c = Color.parseColor(hex.trim()); } catch (Exception e) { return; }
-        Window w = getWindow();
-        w.setStatusBarColor(c);
-        w.setNavigationBarColor(c);
-        View d = w.getDecorView();
-        int f = d.getSystemUiVisibility();
-        if (light) f |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR; else f &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
-        if (Build.VERSION.SDK_INT >= 26) {
-            if (light) f |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR; else f &= ~View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
-        }
-        d.setSystemUiVisibility(f);
+        scr.bars(hex, light);
+        try {
+            final int c = android.graphics.Color.parseColor(hex.trim());
+            if (c != prefs().getInt("bg", 0) || light != prefs().getBoolean("light", false)) {
+                prefs().edit().putInt("bg", c).putBoolean("light", light).apply();
+                if (Build.VERSION.SDK_INT >= 31) getSplashScreen().setSplashScreenTheme(light ? R.style.SplashLight : R.style.SplashDark);      // 다음에 켤 때의 화면도 앱에서 고른 밝기로
+            }
+        } catch (Exception e) { /* noop */ }
     }
 
     /* ---------------- 파일 · 폴더 · 기기 음악 ---------------- */
@@ -408,6 +525,7 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int req, String[] perms, int[] results) {
         super.onRequestPermissionsResult(req, perms, results);
+        if (req == REQ_PERM_NOTI) { SleepLive.refresh(this); return; }
         if (req != REQ_PERM_AUDIO || reqScan == null) return;
         final String id = reqScan;
         reqScan = null;
@@ -433,6 +551,12 @@ public class MainActivity extends Activity {
                 warnIfManyGrants();
                 resolve(id, arr.toString());
             }).start();
+        } else if (req == REQ_EYE) {
+            final String id = reqEye;
+            reqEye = null;
+            if (id == null) return;
+            resolve(id, res == RESULT_OK && data != null && data.hasExtra("android.intent.extra.COLOR")
+                    ? JSONObject.quote(String.format("#%06x", 0xFFFFFF & data.getIntExtra("android.intent.extra.COLOR", 0))) : "null");
         } else if (req == REQ_TREE) {
             final String id = reqTree;
             reqTree = null;
@@ -578,7 +702,21 @@ public class MainActivity extends Activity {
     }
 
     void handleIntent(Intent i) {
-        if (i == null || !Intent.ACTION_VIEW.equals(i.getAction()) || i.getData() == null) return;
+        if (i == null || (i.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return;       // '최근 앱'에서 다시 열 때 지난 명령을 되풀이하지 않게
+        try {
+            if (i.hasExtra(Cmd.K_CMD)) { command(i.getStringExtra(Cmd.K_CMD), i.getStringExtra(Cmd.K_ARG)); return; }
+            if (i.hasExtra(Screen.V37.K)) { command("handoff", i.getStringExtra(Screen.V37.K)); return; }              // 다른 기기에서 듣던 곡 이어 듣기
+            if (TileService.ACTION_QS_TILE_PREFERENCES.equals(i.getAction())) {                                       // 빠른 설정 버튼을 길게 누름
+                Object t = i.getExtras() != null ? i.getExtras().get(Intent.EXTRA_COMPONENT_NAME) : null;
+                command("open", t != null && t.toString().contains("FxTile") ? "fx" : "player");
+                return;
+            }
+            if (MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH.equals(i.getAction())) {                              // 음성 비서: '울림에서 ○○ 틀어 줘'
+                command("playQuery", i.getStringExtra(android.app.SearchManager.QUERY));
+                return;
+            }
+        } catch (Exception e) { return; }
+        if (!Intent.ACTION_VIEW.equals(i.getAction()) || i.getData() == null) return;
         final Uri u = i.getData();
         persist(u);
         JSONArray arr = new JSONArray();

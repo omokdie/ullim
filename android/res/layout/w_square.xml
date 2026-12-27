@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 홈 화면 위젯 · 네모 (2×2) -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background" android:layout_width="match_parent" android:layout_height="match_parent">
+    <ImageView android:id="@+id/w_bg" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" android:src="@drawable/w_bg" android:tint="@color/w_bg" android:importantForAccessibility="no" />
+    <LinearLayout
+        android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="top" android:orientation="vertical" android:padding="14dp">
+        <LinearLayout
+            android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
+            <ImageView
+                android:id="@+id/w_art" android:layout_width="60dp" android:layout_height="60dp"
+                android:scaleType="centerCrop" android:src="@drawable/w_noart" android:contentDescription="재생 화면 열기" />
+            <FrameLayout android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
+            <FrameLayout
+                android:id="@+id/w_play" android:layout_width="48dp" android:layout_height="48dp"
+                android:background="@drawable/w_press" android:contentDescription="재생">
+                <ImageView android:id="@+id/w_play_bg" android:layout_width="48dp" android:layout_height="48dp" android:layout_gravity="center" android:scaleType="fitXY" android:src="@drawable/w_pill" android:tint="@color/w_acc" android:importantForAccessibility="no" />
+                <ImageView android:id="@+id/w_play_ic" android:layout_width="26dp" android:layout_height="26dp" android:layout_gravity="center" android:src="@drawable/ic_n_play" android:tint="@color/w_on" android:importantForAccessibility="no" />
+            </FrameLayout>
+        </LinearLayout>
+        <FrameLayout android:layout_width="1dp" android:layout_height="0dp" android:layout_weight="1" />
+        <TextView
+            android:id="@+id/w_title" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:ellipsize="end" android:maxLines="1" android:text="@string/app_name" android:textColor="@color/w_text" android:textSize="15sp" android:textStyle="bold" android:includeFontPadding="false" />
+        <TextView
+            android:id="@+id/w_sub" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="3dp"
+            android:ellipsize="end" android:maxLines="1" android:text="@string/w_empty" android:textColor="@color/w_sub" android:textSize="12sp" android:includeFontPadding="false" />
+        <ProgressBar
+            android:id="@+id/w_bar" style="@android:style/Widget.Material.ProgressBar.Horizontal" android:layout_width="match_parent" android:layout_height="14dp" android:layout_marginTop="8dp"
+            android:max="1000" android:progress="380" android:secondaryProgress="620" android:progressDrawable="@drawable/w_wave_s" android:progressTint="@color/w_bar" android:secondaryProgressTint="@color/w_rest" android:importantForAccessibility="no" />
+    </LinearLayout>
+</FrameLayout>

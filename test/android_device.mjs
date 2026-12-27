@@ -1,0 +1,291 @@
+/* 안드로이드 가상 기기(에뮬레이터)에서 진짜 APK 를 켜 보는 시험 — .github/workflows/android-test.yml 이 돌린다.
+     node test/android_device.mjs <APK> [지난 버전 APK]        결과: $OUT (기본 out/) 의 그림 · result.json
+   화면(WebView)은 개발자 도구 연결(CDP)로, 시스템 쪽은 adb 로 본다. 개발자용 시스템 그림(google_apis)이라 배포용 APK 그대로도 들여다볼 수 있다.
+   준비: adb root 가 되는 기기, /sdcard/Music 에 노래 몇 곡 (test/android_songs.sh) */
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
+
+const PKG = 'kr.ullim.player', OUT = process.env.OUT || 'out';
+const [APK, OLD] = process.argv.slice(2);
+const ONLY = (process.env.PARTS || '').split(',').filter(Boolean);
+mkdirSync(OUT, { recursive: true });
+
+const adb = (...a) => execFileSync('adb', a, { encoding: 'utf8', maxBuffer: 256e6, stdio: ['ignore', 'pipe', 'pipe'], timeout: 90000 });
+const sh = (c, quiet = true) => { try { return adb('shell', c); } catch (e) { if (!quiet) throw e; return String(e.stdout || '') + String(e.stderr || ''); } };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const until = async (f, ms = 15000, step = 300) => { const end = Date.now() + ms; let v; for (;;) { try { v = await f(); } catch (e) { v = null; } if (v || Date.now() > end) return v; await sleep(step); } };
+const shot = name => { try { writeFileSync(`${OUT}/${name}.png`, execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 256e6, timeout: 60000 })); } catch (e) { console.log('  (그림 못 찍음)', name, e.message.split('\n')[0]); } };
+const SDK = +sh('getprop ro.build.version.sdk').trim();
+const result = { sdk: SDK, release: sh('getprop ro.build.version.release').trim(), webview: (sh('dumpsys webviewupdate').match(/Current WebView package[^:]*: *\(([^)]*)\)/) || [])[1], ok: [], bad: [], info: {} };
+const check = (name, ok, info = '') => { (ok ? result.ok : result.bad).push(name); console.log(ok ? '  ✓' : '  ✗', name, ok ? '' : JSON.stringify(info)); return ok; };
+
+/* ---------- 화면(WebView) ---------- */
+class Page {
+  static async open(ms = 40000) {
+    const p = new Page();
+    const ok = await until(async () => {
+      const pid = sh(`pidof ${PKG}`).trim().split(/\s+/)[0];
+      if (!pid) return false;
+      adb('forward', 'tcp:9333', `localabstract:webview_devtools_remote_${pid}`);
+      const l = await (await fetch('http://127.0.0.1:9333/json/list')).json();
+      const t = l.find(x => /index\.html/.test(x.url));
+      if (!t) return false;
+      p.pid = pid; p.ws = new WebSocket(t.webSocketDebuggerUrl); p.n = 0; p.wait = new Map(); p.errs = [];
+      await new Promise((r, j) => { p.ws.onopen = r; p.ws.onerror = () => j(new Error('ws')); });
+      p.ws.onmessage = m => {
+        const o = JSON.parse(m.data);
+        if (o.id && p.wait.has(o.id)) { p.wait.get(o.id)(o); p.wait.delete(o.id); }
+        else if (o.method === 'Runtime.exceptionThrown') p.errs.push((o.params.exceptionDetails.exception || {}).description || o.params.exceptionDetails.text);
+      };
+      await p.send('Runtime.enable');
+      return true;
+    }, ms, 700);
+    if (!ok) throw new Error('화면에 연결하지 못함');
+    if (!await until(() => p.ev('!!(window.__ullim && window.__ullim.engine)'), 20000)) throw new Error('앱 화면이 뜨지 않음');
+    return p;
+  }
+  send(method, params = {}) { const id = ++this.n; return new Promise((r, j) => { this.wait.set(id, r); this.ws.send(JSON.stringify({ id, method, params })); setTimeout(() => { if (this.wait.delete(id)) j(new Error('CDP 응답 없음: ' + method)); }, 20000); }); }
+  async ev(expression) {
+    const r = await this.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true, userGesture: true });
+    if (r.error) throw new Error(r.error.message);
+    if (r.result.exceptionDetails) throw new Error((r.result.exceptionDetails.exception || {}).description || r.result.exceptionDetails.text);
+    return r.result.result.value;
+  }
+  close() { try { this.ws.close(); } catch (e) { /* noop */ } }
+}
+
+/* ---------- 시스템 ---------- */
+const media = () => {
+  const s = sh('dumpsys media_session'), i = s.indexOf(`package=${PKG}`), b = i < 0 ? '' : s.slice(Math.max(0, i - 300), i + 2500);
+  return { state: (b.match(/state=PlaybackState \{state=(\w+)/) || [])[1] || 'NONE', desc: ((b.match(/description=([^\n]*)/) || [])[1] || '').trim(), active: /active=true/.test(b) };
+};
+const playing = () => /PLAYING/.test(media().state) || media().state === '3';
+const home = async () => { sh('input keyevent KEYCODE_HOME'); await sleep(1500); };
+const front = () => (sh('dumpsys activity activities').match(/(?:topResumedActivity|ResumedActivity)[=:] *ActivityRecord\{\S+ \S+ ([^ }]+)/) || [])[1] || '';
+const launch = async (extra = '') => { const r = sh(`am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n ${PKG}/.MainActivity ${extra}`); await sleep(800); return +(r.match(/TotalTime: (\d+)/) || [])[1] || 0; };
+/** 화면의 글 · 단추 (uiautomator) */
+const ui = () => {
+  sh('uiautomator dump /sdcard/u.xml');
+  const x = sh('cat /sdcard/u.xml'), out = [];
+  for (const m of x.matchAll(/<node ([^>]*)>/g)) {
+    const g = k => ((m[1].match(new RegExp(` ?${k}="([^"]*)"`)) || [])[1] || '').replace(/&#10;/g, '\n').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+    const b = g('bounds').match(/\d+/g);
+    if (b) out.push({ text: g('text'), desc: g('content-desc'), pkg: g('package'), id: g('resource-id'), click: g('clickable') === 'true', x: (+b[0] + +b[2]) / 2, y: (+b[1] + +b[3]) / 2, w: b[2] - b[0], h: b[3] - b[1] });
+  }
+  return out;
+};
+const tap = n => sh(`input tap ${Math.round(n.x)} ${Math.round(n.y)}`);
+/** 앱 + 화면 엔진(렌더러)이 지금까지 쓴 CPU 시간(ms) */
+const cpu = () => {
+  let t = 0;
+  for (const l of sh('ps -A -o PID,NAME').split('\n')) {
+    const m = l.trim().match(/^(\d+) (.*)$/);
+    if (!m || !(m[2] === PKG || /webview.*sandboxed_process|webview_apk/.test(m[2]))) continue;
+    const s = sh(`cat /proc/${m[1]}/stat`), f = s.slice(s.lastIndexOf(')') + 2).split(' ');
+    t += (+f[11] + +f[12]) * 10;
+  }
+  return t;
+};
+const frames = () => +(sh(`dumpsys gfxinfo ${PKG}`).match(/Total frames rendered: (\d+)/) || [])[1] || 0;
+const load = async (sec = 15) => { const a = cpu(), f = frames(), t = Date.now(); await sleep(sec * 1000); const s = (Date.now() - t) / 1000; return { cpu: +((cpu() - a) / 10 / s).toFixed(1), fps: +((frames() - f) / s).toFixed(1) }; };
+const crashes = () => { const l = adb('logcat', '-d', '-b', 'crash'); return l.includes(PKG) ? l.slice(0, 3000) : ''; };
+const wake = async () => { sh('input keyevent KEYCODE_WAKEUP'); sh('wm dismiss-keyguard'); await sleep(900); };
+
+async function install(apk) {
+  sh(`am force-stop ${PKG}`);
+  try { adb('uninstall', PKG); } catch (e) { /* 처음 */ }
+  adb('install', '-r', apk);
+  for (const p of ['READ_MEDIA_AUDIO', 'POST_NOTIFICATIONS', 'READ_EXTERNAL_STORAGE']) sh(`pm grant ${PKG} android.permission.${p}`);
+}
+async function songs(p) {
+  const n = await p.ev(`(async () => { const { platform } = await import(new URL('js/platform.js', location.href).href); const l = await platform.scanLibrary(); __ullim.addItems(l, { play: false }); return l.length; })()`);
+  await sleep(1500);
+  return n;
+}
+
+/* ================================================================ 시험 */
+const T = {
+  /** 처음 켜기 · 노래 불러오기 · 재생 */
+  async boot(c) {
+    await install(APK);
+    adb('logcat', '-c'); adb('logcat', '-b', 'crash', '-c');
+    if (SDK >= 37) result.info.hardening = sh('cmd audio set-enable-hardening enable').trim();
+    result.info.launch = await launch();
+    shot('01-first');
+    c.p = await Page.open();
+    result.info.sys = JSON.parse(await c.p.ev('UllimAndroid.sys()'));
+    result.info.insets = JSON.parse(await c.p.ev('UllimAndroid.insets()'));
+    result.info.ua = await c.p.ev('navigator.userAgent');
+    check('insets_top', result.info.insets.t > 10, result.info.insets);
+    check('css_insets', await c.p.ev("parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--sat'))") > 10);
+    check('songs_found', await songs(c.p) >= 3);
+    await c.p.ev('__ullim.playIndex(0)');
+    check('plays', await until(() => c.p.ev('!__ullim.engine.deck.a.paused && __ullim.engine.deck.a.currentTime > 1'), 15000));
+    check('session_playing', await until(playing, 8000), media());
+    const svc = sh(`dumpsys activity services ${PKG}`);
+    check('foreground_service', /isForeground=true/.test(svc), svc.slice(0, 600));
+    if (SDK >= 34) check('service_type_media', /types=(0x0*2|.*mediaPlayback)/i.test(svc), (svc.match(/isForeground.*/) || [])[0]);
+    await c.p.ev("__ullim.go('home')"); await sleep(1200); shot('02-home');
+    await c.p.ev('__ullim.openPlayer()'); await sleep(1500); shot('03-player');
+    await c.p.ev("__ullim.setPlayerTab('lyr')"); await sleep(1500); shot('04-lyrics');
+    await c.p.ev('__ullim.closePlayer()'); await sleep(700);
+    await c.p.ev("__ullim.go('fx')"); await sleep(700); shot('05-fx');
+    await c.p.ev("__ullim.go('set')"); await sleep(900); shot('06-settings');
+    await c.p.ev("(() => { const g = [...document.querySelectorAll('.srow')].find(r => /수면 타이머/.test(r.textContent)); if (g) g.scrollIntoView({ block: 'center' }); })()"); await sleep(700); shot('07-settings-device');
+  },
+  /** 뒤에서도 이어지고 다음 곡으로 넘어가는지 (안드로이드 17 의 백그라운드 소리 규칙을 켠 채) · 미디어 단추 */
+  async background(c) {
+    await home();
+    const a = await c.p.ev('[__ullim.engine.deck.a.currentTime, __ullim.P.index]'), t = Date.now(); await sleep(8000);
+    const b = await c.p.ev('[__ullim.engine.deck.a.currentTime, __ullim.P.index]'), el = (Date.now() - t) / 1000;
+    check('bg_keeps_time', a[1] !== b[1] || Math.abs(b[0] - a[0] - el) < 1.2, { a, b, el });
+    const i0 = b[1]; await c.p.ev('__ullim.engine.deck.a.currentTime = __ullim.engine.deck.a.duration - 4');
+    check('bg_next_song', await until(() => c.p.ev(`__ullim.P.index !== ${i0} && !__ullim.engine.deck.a.paused && __ullim.engine.deck.a.currentTime > 1`), 15000));
+    check('session_follows', await until(playing, 6000), media());
+    sh('cmd media_session dispatch pause'); check('media_pause', await until(() => c.p.ev('__ullim.engine.deck.a.paused'), 5000)); check('session_paused', await until(() => /PAUSED/.test(media().state), 5000), media());
+    await sleep(3000);
+    sh('cmd media_session dispatch play'); check('media_play_from_background', await until(() => c.p.ev('!__ullim.engine.deck.a.paused'), 5000));
+    const k = await c.p.ev('__ullim.P.index'); sh('cmd media_session dispatch next'); check('media_next', await until(() => c.p.ev(`__ullim.P.index !== ${k}`), 5000));
+    sh('input keyevent KEYCODE_SLEEP'); await sleep(6000);
+    const x = await c.p.ev('__ullim.engine.deck.a.currentTime'); await sleep(5000); const y = await c.p.ev('__ullim.engine.deck.a.currentTime');
+    check('screen_off_keeps_playing', Math.abs(y - x - 5) < 1.2 || y < x, { x, y });
+    sh('input keyevent KEYCODE_WAKEUP'); await sleep(1500); shot('10-lockscreen'); await wake();
+    result.info.audioHardening = sh('logcat -d -s AudioHardening').split('\n').filter(l => /AudioHardening/.test(l)).slice(-6);
+    check('no_background_mute', !result.info.audioHardening.some(l => l.includes(PKG) && /(mute|deny|denied|block)/i.test(l)), result.info.audioHardening);
+  },
+  /** 수면 타이머 실시간 정보 */
+  async live(c) {
+    await launch(); await c.p.ev("__ullimCommand('sleepAdd', '15')"); await sleep(1500);
+    const d = sh('dumpsys notification --noredact'), i = d.indexOf(`pkg=${PKG}`), mine = d.split('NotificationRecord(').filter(b => b.includes(PKG) && /id=8\b/.test(b)).join('\n');
+    check('sleep_notification', !!mine, d.slice(i, i + 300));
+    if (SDK >= 36) check('promoted_ongoing', /PROMOTED_ONGOING/.test(mine), (mine.match(/flags=.*/) || [])[0]);
+    result.info.live = { flags: (mine.match(/flags=.*/) || [])[0], template: (mine.match(/android\.template=.*/) || [])[0], sys: await c.p.ev('JSON.parse(UllimAndroid.sys()).live') };
+    await home(); shot('20-live-chip');
+    sh('cmd statusbar expand-notifications'); await sleep(1600); shot('21-shade'); sh('cmd statusbar collapse'); await sleep(700);
+    sh('input keyevent KEYCODE_SLEEP'); await sleep(1500); sh('input keyevent KEYCODE_WAKEUP'); await sleep(1600); shot('22-lockscreen-live'); await wake();
+    await c.p.ev("__ullimCommand('sleepOff')"); await sleep(900);
+    check('sleep_notification_gone', !sh('dumpsys notification --noredact').split('NotificationRecord(').some(b => b.includes(`pkg=${PKG}`) && /id=8\b/.test(b)));
+  },
+  /** 빠른 설정 버튼 */
+  async tiles(c) {
+    for (const t of ['FxTile', 'PlayTile']) sh(`cmd statusbar add-tile ${PKG}/.${t}`);
+    await home(); if (!playing()) sh('cmd media_session dispatch play');
+    await sleep(800); sh('cmd statusbar expand-settings'); await sleep(2000); shot('30-quick-settings');
+    sh(`cmd statusbar click-tile ${PKG}/.PlayTile`); check('tile_pauses', await until(() => c.p.ev('__ullim.engine.deck.a.paused'), 6000), media());
+    await sleep(1200); sh(`cmd statusbar click-tile ${PKG}/.PlayTile`); check('tile_plays', await until(() => c.p.ev('!__ullim.engine.deck.a.paused'), 6000), media());
+    const fx = await c.p.ev('__ullim.S.fxOn'); sh(`cmd statusbar click-tile ${PKG}/.FxTile`); check('tile_fx', await until(() => c.p.ev(`__ullim.S.fxOn !== ${fx}`), 6000));
+    await sleep(900); shot('31-quick-settings-off'); sh(`cmd statusbar click-tile ${PKG}/.FxTile`); await sleep(500);
+    check('tile_stays_out', !front().includes(PKG), front());
+    sh('cmd statusbar collapse'); await sleep(600);
+  },
+  /** 홈 화면 위젯: 앱 안에서 놓기 → 눌러서 멈춤 · 재생 → 앱을 죽인 뒤에도 눌러서 이어 듣기 */
+  async widget(c) {
+    await launch(); await c.p.ev("__ullim.closePlayer(); __ullim.applySoundPreset({ id: 'x' }, { quiet: true })").catch(() => 0);
+    result.info.pin = await c.p.ev("UllimAndroid.sysAct('pinWidget', '')"); await sleep(2500); shot('40-pin');
+    const add = ui().find(n => /홈 화면에 추가|Add to home screen|자동으로 추가|Add automatically/i.test(n.text)); if (add) tap(add);
+    await sleep(2000); await home(); await sleep(1200); shot('41-widget');
+    const btn = d => ui().find(n => n.desc === d && n.pkg !== 'com.android.systemui');
+    let b = await until(() => btn('일시정지') || btn('재생'), 8000, 900);
+    if (!check('widget_placed', !!b, ui().filter(n => n.desc || n.text).slice(0, 20).map(n => n.desc || n.text))) return;
+    result.info.widgets = (sh('dumpsys appwidget').match(new RegExp(`${PKG}[^\\n]*HomeWidget`, 'g')) || []).length;
+    const was = await c.p.ev('__ullim.engine.deck.a.paused'); tap(b); check('widget_toggles', await until(() => c.p.ev(`__ullim.engine.deck.a.paused !== ${was}`), 6000));
+    check('widget_stays_home', !front().includes(PKG), front());
+    await sleep(1500); shot('42-widget-other'); b = await until(() => btn(was ? '일시정지' : '재생'), 6000, 900); check('widget_redraws', !!b);
+    if (b) { tap(b); check('widget_toggles_back', await until(() => c.p.ev(`__ullim.engine.deck.a.paused === ${was}`), 6000)); }
+    const chip = ui().find(n => /^음장 /.test(n.desc) && !/켜짐/.test(n.desc) && !/원음/.test(n.desc));
+    if (chip) { tap(chip); check('widget_preset', await until(() => c.p.ev('__ullim.S.fxOn && !!__ullim.S.preset'), 6000), chip); await sleep(1300); shot('43-widget-preset'); }
+    if (await c.p.ev('__ullim.engine.deck.a.paused')) sh('cmd media_session dispatch play');
+    // 시스템이 앱을 갑자기 치움 (소리도 끝) → 위젯은 아직 '재생 중' 모습 → 누르면 앱을 열어 이어 듣기
+    await sleep(2500); const at = await c.p.ev('[__ullim.engine.deck.a.currentTime, __ullim.engine.deck.track.key]'); c.p.close();
+    sh(`kill -9 ${sh(`pidof ${PKG}`).trim()}`); await sleep(2500); shot('44-widget-killed');
+    b = await until(() => btn('일시정지') || btn('재생'), 6000, 900); let taps = 0;
+    for (; b && taps < 3 && !front().includes(PKG); taps++) { tap(b); await sleep(3500); b = btn('재생') || btn('일시정지'); }
+    result.info.tapsAfterKill = taps; check('widget_reopens_after_kill', front().includes(PKG) && taps <= 2, { front: front(), taps });
+    if (!front().includes(PKG)) await launch();
+    c.p = await Page.open();
+    check('widget_resumes_song', await until(() => c.p.ev('!__ullim.engine.deck.a.paused && __ullim.engine.deck.a.currentTime > 0.5'), 12000), await c.p.ev('[__ullim.P.index, __ullim.engine.deck.a.paused]'));
+    result.info.resumed = { at, now: await c.p.ev('[__ullim.engine.deck.a.currentTime, __ullim.engine.deck.track && __ullim.engine.deck.track.key]') };
+  },
+  /** 떠 있는 작은 창 (가사) */
+  async pip(c) {
+    await launch(); await c.p.ev("__ullim.S.pipAuto = true; __ullim.openPlayer('lyr')"); await sleep(1500); await c.p.ev("UllimAndroid.pip('auto')"); await sleep(600);
+    await home(); await sleep(1500); shot('50-pip');
+    check('pip_auto', /pinned/i.test(sh('dumpsys activity activities').split('\n').filter(l => /mode=pinned|windowingMode=pinned|PINNED/i.test(l)).join(' ')) && await c.p.ev("getComputedStyle(document.querySelector('.app')).display === 'none'"), await c.p.ev("getComputedStyle(document.querySelector('.app')).display"));
+    check('pip_playing', await c.p.ev('!__ullim.engine.deck.a.paused'));
+    await launch(); await sleep(1500); check('pip_back_to_app', await until(() => c.p.ev("getComputedStyle(document.querySelector('.app')).display !== 'none'"), 6000)); shot('51-pip-back');
+    await c.p.ev("__ullim.S.pipAuto = false; UllimAndroid.pip('manual'); __ullim.closePlayer()"); await sleep(600);
+    await c.p.ev("UllimAndroid.pip('enter')"); await sleep(2500); shot('52-pip-now'); check('pip_enter', await c.p.ev("getComputedStyle(document.querySelector('.app')).display === 'none'")); await launch(); await sleep(1000);
+  },
+  /** 뒤로 가기: 앱 안에서는 앞 화면으로, 처음 화면에서는 홈으로 (소리는 이어짐) */
+  async back(c) {
+    sh('cmd overlay enable com.android.internal.systemui.navbar.gestural'); await sleep(2500);
+    await launch(); await c.p.ev('__ullim.closePlayer(); __ullim.showPlaylist(__ullim.pls[0])'); await sleep(900);
+    const [w, h] = sh('wm size').match(/(\d+)x(\d+)/).slice(1).map(Number), y = Math.round(h * 0.45);
+    sh(`input motionevent DOWN 2 ${y}`); for (const f of [0.03, 0.08, 0.15, 0.25, 0.35, 0.42]) sh(`input motionevent MOVE ${Math.round(w * f)} ${y}`);
+    await sleep(500); shot('60-back-preview'); sh(`input motionevent UP ${Math.round(w * 0.42)} ${y}`); await sleep(1200);
+    check('back_gesture_in_app', await c.p.ev('__ullim.NAV.view') === 'home', await c.p.ev('__ullim.NAV.view'));
+    await c.p.ev('__ullim.openPlayer()'); await sleep(900); sh('input keyevent KEYCODE_BACK'); await sleep(1200); check('back_closes_player', !(await c.p.ev('__ullim.PL.open')));
+    await c.p.ev("__ullim.go('home')"); await sleep(500); const a = await c.p.ev('__ullim.engine.deck.a.currentTime');
+    sh('input keyevent KEYCODE_BACK'); await sleep(2500); check('back_goes_home', !front().includes(PKG), front());
+    check('back_keeps_playing', await c.p.ev('!__ullim.engine.deck.a.paused') && await c.p.ev('__ullim.engine.deck.a.currentTime') !== a);
+    await launch();
+  },
+  /** 밝기 · 돌리기 · 접기 펴기 · 글자 크기 · 시스템 색이 바뀌어도 앱이 새로 시작되지 않는지 */
+  async config(c) {
+    await launch(); await c.p.ev('window.__mark = 7; __ullim.openPlayer()'); await sleep(900);
+    const same = async name => { await sleep(2200); shot('70-' + name); const m = await c.p.ev('[window.__mark, __ullim.engine.deck.a.paused, innerWidth, innerHeight]').catch(e => [String(e)]); check('config_' + name, m[0] === 7 && m[1] === false, m); };
+    sh('cmd uimode night no'); await same('light'); sh('cmd uimode night yes'); await same('dark');
+    sh('settings put system accelerometer_rotation 0'); sh('settings put system user_rotation 1'); await same('landscape'); sh('settings put system user_rotation 0'); await sleep(1500);
+    const size = sh('wm size').match(/(\d+)x(\d+)/).slice(1), den = sh('wm density').match(/(\d+)/)[1];
+    sh('wm size 2076x2152'); sh('wm density 390'); await same('unfolded'); sh('wm size reset'); sh('wm density reset'); await sleep(2000);
+    sh('settings put system font_scale 1.3'); await same('font'); sh('settings put system font_scale 1.0'); await sleep(1500);
+    const c0 = await c.p.ev('UllimAndroid.palette()');
+    sh(`settings put secure theme_customization_overlay_packages '{"android.theme.customization.system_palette":"E8505B","android.theme.customization.accent_color":"E8505B","android.theme.customization.color_source":"preset"}'`); await sleep(3000); await same('palette');
+    result.info.palette = [c0, await c.p.ev('UllimAndroid.palette()'), size.join('x'), den];
+    await c.p.ev('__ullim.closePlayer()');
+  },
+  /** 자판이 올라오면 */
+  async keyboard(c) {
+    await launch(); await c.p.ev("__ullim.showPlaylist(__ullim.pls[0]); __ullim.toggleSearch(true)"); await sleep(600);
+    const n = await c.p.ev("(() => { const i = [...document.querySelectorAll('input')].find(x => x.offsetParent && /search|text/.test(x.type)); if (!i) return null; const r = i.getBoundingClientRect(); return [(r.left + r.width / 2) * devicePixelRatio, (r.top + r.height / 2) * devicePixelRatio]; })()");
+    if (!n) { check('keyboard_input_found', false); return; }
+    sh(`input tap ${Math.round(n[0])} ${Math.round(n[1])}`); await sleep(2500); shot('80-keyboard');
+    result.info.kb = await c.p.ev('UllimAndroid.insets()'); result.info.kbShown = /mInputShown=true|isInputViewShown=true/.test(sh('dumpsys input_method'));
+    if (result.info.kbShown) check('keyboard_class', await c.p.ev("document.documentElement.classList.contains('kb')"), result.info.kb);
+    sh('input keyevent KEYCODE_BACK'); await sleep(900); await c.p.ev('__ullim.toggleSearch(false)').catch(() => 0);
+  },
+  /** 지난 버전과 같은 일을 시켜 CPU 시간 · 그린 장면 수를 견줌 (소프트웨어로 그리는 가상 기기라 절댓값은 실제 휴대폰과 다름) */
+  async compare() {
+    result.info.compare = {};
+    for (const [name, apk] of [['old', OLD], ['new', APK]]) {
+      if (!apk) continue;
+      await install(apk); await launch(); let p = await Page.open(); await songs(p); await p.ev('__ullim.playIndex(0)'); await sleep(6000);
+      const r = result.info.compare[name] = {};
+      await p.ev("__ullim.go('home')"); await sleep(3000); r.home = await load();
+      await p.ev('__ullim.openPlayer()'); await sleep(3000); r.player = await load(); await p.ev('__ullim.closePlayer()'); await sleep(1500);
+      await home(); await sleep(3000); r.background = await load();
+      sh('input keyevent KEYCODE_SLEEP'); await sleep(4000); r.screenOff = await load(); await wake();
+      await launch(); await p.ev("__ullimCommand('pause')"); await sleep(10000); r.paused = await load(10);
+      const m = sh(`dumpsys meminfo ${PKG}`).match(/TOTAL PSS:\s*(\d+)/) || sh(`dumpsys meminfo ${PKG}`).match(/TOTAL\s+(\d+)/); r.mem = m ? Math.round(m[1] / 1024) : null;
+      const starts = []; for (let k = 0; k < 4; k++) { sh(`am force-stop ${PKG}`); await sleep(1500); starts.push(await launch()); await sleep(2500); } r.coldStart = starts.sort((a, b) => a - b)[1];
+      p.close(); console.log('  ', name, JSON.stringify(r));
+    }
+  },
+};
+
+const ctx = {};
+sh('settings put global window_animation_scale 1'); sh('settings put system screen_off_timeout 1800000'); sh('locksettings set-disabled false'); await wake();
+console.log(`안드로이드 ${result.release} (API ${SDK}) · WebView ${result.webview}`);
+for (const [k, f] of Object.entries(T)) {
+  if (ONLY.length && !ONLY.includes(k) && k !== 'boot') continue;
+  const t = Date.now(); console.log(`[${k}]`);
+  try { await f(ctx); } catch (e) { check(k + '_ran', false, String(e.stack || e).slice(0, 700)); shot('fail-' + k); try { await wake(); await launch(); ctx.p && ctx.p.close(); ctx.p = await Page.open(15000); } catch (x) { /* 다음 것으로 */ } }
+  const cr = crashes(); if (cr) { check(k + '_no_crash', false, cr); adb('logcat', '-b', 'crash', '-c'); }
+  if (ctx.p && ctx.p.errs.length) { check(k + '_no_js_errors', false, ctx.p.errs.slice(0, 3)); ctx.p.errs = []; }
+  console.log(`   ${((Date.now() - t) / 1000).toFixed(0)}s`);
+}
+writeFileSync(`${OUT}/result.json`, JSON.stringify(result, null, 1));
+writeFileSync(`${OUT}/logcat.txt`, adb('logcat', '-d', '-t', '6000'));
+console.log(JSON.stringify(result.info, null, 1));
+console.log(result.bad.length ? `FAIL ${result.bad.join(', ')}` : `android device ok (${result.ok.length})`);
+process.exit(result.bad.length ? 1 : 0);

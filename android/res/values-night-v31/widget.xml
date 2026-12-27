@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="w_bar">#FF8FC1FF</color>
+    <color name="w_rest">#3DFFFFFF</color>
+    <color name="w_glyph">#D9FFFFFF</color>
+</resources>

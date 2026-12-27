@@ -53,16 +53,12 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
-      - name: SDK 도구 (android-33 · build-tools 34.0.0)
-        run: |
-          SM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          yes | "$SM" --licenses > /dev/null || true
-          "$SM" --install "platforms;android-33" "build-tools;34.0.0" > /dev/null
-          ls "$ANDROID_HOME/build-tools/34.0.0/aapt2" "$ANDROID_HOME/platforms/android-33/android.jar"
+      - name: SDK 도구 (안드로이드 17 · build-tools)
+        run: bash build/ci_android_sdk.sh
       - name: APK (서명 없이)
         run: |
-          SIGN=0 BT="$ANDROID_HOME/build-tools/34.0.0" JAR="$ANDROID_HOME/platforms/android-33/android.jar" bash build/build_android.sh
-          "$ANDROID_HOME/build-tools/34.0.0/aapt2" dump badging "dist/Ullim-${{ needs.prepare.outputs.ver }}-unsigned.apk" | head -3
+          SIGN=0 bash build/build_android.sh
+          "$BT/aapt2" dump badging "dist/Ullim-${{ needs.prepare.outputs.ver }}-unsigned.apk" | head -3
           sha256sum dist/*.apk
       - name: 초안 릴리스에 올리기
         env:

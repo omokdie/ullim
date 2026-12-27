@@ -24,9 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: SDK 도구 (apksigner · aapt2)
-        run: |
-          SM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          [ -x "$ANDROID_HOME/build-tools/34.0.0/apksigner" ] || { yes | "$SM" --licenses > /dev/null || true; "$SM" --install "build-tools;34.0.0" > /dev/null; }
+        run: bash build/ci_android_sdk.sh tools
       - name: 확인 · 붙이기 · 공개
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 갤럭시 Z 플립 커버 화면(플렉스 윈도우) 위젯 — developer.samsung.com/codelab/galaxy-z/widget-flex-window -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="352dp"
+    android:minHeight="339dp"
+    android:resizeMode="horizontal|vertical"
+    android:widgetCategory="keyguard"
+    android:initialLayout="@layout/w_cover"
+    android:initialKeyguardLayout="@layout/w_cover"
+    android:previewLayout="@layout/w_cover"
+    android:previewImage="@drawable/w_home_preview"
+    android:description="@string/w_cover_desc"
+    android:updatePeriodMillis="0" />
