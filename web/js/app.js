@@ -2310,7 +2310,7 @@ function sheetMeasure() {
   SHEET.geo = { travel: Math.max(80, top), art: b.width > 20 && b.height > 20 ? { s: m.width / b.width, x: m.left - b.left, y: m.top - b.top - top } : null };
 }
 const sheetFrame = q => ({ transform: `translateY(${((1 - q) * SHEET.geo.travel).toFixed(2)}px)` });
-const SHEET_GONE = 0.02, sheetSeen = q => clamp((q - SHEET_GONE) * 4.7, 0, 1), fadeFrame = q => ({ opacity: sheetSeen(q) });      // 미니 플레이어 가까이에서만 비침
+const SHEET_GONE = 0.02, sheetSeen = q => clamp((q - SHEET_GONE) / 0.07, 0, 1), fadeFrame = q => ({ opacity: sheetSeen(q) });      // 미니 플레이어 바로 위에서만 비침: 비치는 장면이 가장 무거움(밑의 화면 · 흐린 유리 · 비치는 판을 다 그림)
 const artFrame = q => { const g = SHEET.geo.art, r = 1 - q; return { transform: `translate(${(g.x * r).toFixed(2)}px, ${(g.y * r).toFixed(2)}px) scale(${(1 + (g.s - 1) * r).toFixed(4)})` }; };
 function sheetSet(q) {
   SHEET.q = q;
@@ -2365,7 +2365,7 @@ function openPlayer(tab) {
   const back = SHEET.run;                                // 닫히는 중에 다시 열면 그 자리에서 되돌아 올라감
   playerPrep(tab);
   if (reduced() || !uiOn()) { sheetRest(); return; }
-  if (narrow()) { if (!back) { sheetMeasure(); SHEET.q = 0; } sheetGo(1); return; }
+  if (narrow()) { if (!back) { sheetMeasure(); SHEET.q = SHEET_GONE; } sheetGo(1); return; }
   animate(plBox, [{ opacity: 0, transform: 'translateY(18px)' }, { opacity: 1, transform: 'none' }], { duration: 240, easing: EASE.out });
   PL.timer = setTimeout(() => { if (PL.open) cover(true); }, 250);        // 다 올라온 뒤에
 }
@@ -2539,7 +2539,7 @@ function skip(dir, dx = 0) {
         if (g.from === 'mini' && !list.length && P.index < 0) { g = null; return; }
         g.mode = 'y';
         if (reduced()) return;
-        g.q0 = SHEET.run ? SHEET.run.stop().q : g.from === 'mini' ? 0 : 1;      // 움직이는 중에 잡으면 그 자리에서부터
+        g.q0 = SHEET.run ? SHEET.run.stop().q : g.from === 'mini' ? SHEET_GONE : 1;      // 움직이는 중에 잡으면 그 자리에서부터
         SHEET.run = null;
         if (g.from === 'mini') { playerPrep(null); if (pair()) setPlayerTab('queue'); sheetMeasure(); }
         else { cover(false); sheetMeasure(); }

@@ -67,10 +67,10 @@ const key = k => sh(SDK >= 33 ? `cmd media_session dispatch ${k}` : `input keyev
 const home = async () => { sh('input keyevent KEYCODE_HOME'); await sleep(1500); };
 const front = () => (sh('dumpsys activity activities').match(/(?:topResumedActivity|ResumedActivity)[=:] *ActivityRecord\{\S+ \S+ ([^ }]+)/) || [])[1] || '';
 const launch = async (extra = '') => { const r = sh(`am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n ${PKG}/.MainActivity ${extra}`); await sleep(800); return +(r.match(/TotalTime: (\d+)/) || [])[1] || 0; };
-/** 화면의 글 · 단추 (uiautomator) */
+/** 화면의 글 · 단추 (uiautomator). 화면이 쉬지 않고 바뀌면 못 읽고 끝나므로, 앞서 읽은 것을 다시 보지 않게 먼저 지움 → 못 읽었으면 빈 목록 */
 const ui = () => {
-  sh('uiautomator dump /sdcard/u.xml');
-  const x = sh('cat /sdcard/u.xml'), out = [];
+  const x = sh('rm -f /sdcard/u.xml; uiautomator dump /sdcard/u.xml > /sdcard/u.log 2>&1; cat /sdcard/u.xml 2>/dev/null || cat /sdcard/u.log'), out = [];
+  if (!x.includes('<node ')) console.log('    (화면을 못 읽음)', x.trim().slice(0, 160));
   for (const m of x.matchAll(/<node ([^>]*)>/g)) {
     const g = k => ((m[1].match(new RegExp(` ?${k}="([^"]*)"`)) || [])[1] || '').replace(/&#10;/g, '\n').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
     const b = g('bounds').match(/\d+/g);
@@ -350,9 +350,11 @@ const T = {
     check('back_gesture_in_app', await c.p.ev('__ullim.NAV.view') === 'home', await c.p.ev('__ullim.NAV.view'));
     // 토크백이 읽는 나무: 재생 화면이 덮고 있으면 그것만, 닫으면 다시 밑의 화면
     const reads = async want => { let t = []; for (let k = 0; k < 6 && !t.includes(want); k++) { if (k) await sleep(700); t = ui().filter(n => n.pkg === PKG).map(n => n.text || n.desc).filter(Boolean); } return t; };
+    key('pause'); await sleep(900);                       // 재생 중에는 시간 · 물결이 계속 바뀌어 읽는 도구가 '조용해지기'를 기다리다 그만둠
     let t = await reads('홈'); check('reader_sees_home', t.includes('홈') && !t.includes('닫기'), t);
     await c.p.ev('__ullim.openPlayer()'); await sleep(900); t = await reads('닫기'); check('reader_sees_player_only', t.includes('닫기') && !t.includes('홈'), t);
     sh('input keyevent KEYCODE_BACK'); await sleep(1200); check('back_closes_player', !(await c.p.ev('__ullim.PL.open'))); t = await reads('홈'); check('reader_sees_home_again', t.includes('홈') && !t.includes('닫기'), t);
+    key('play'); await sleep(900);
     // 처음 화면에서: 앱을 끝내지 않고 홈으로 (여기서는 아이콘이 아니라 명령으로 열었으므로, 시스템에 맡기면 앱을 끝내 버림)
     const pid = sh(`pidof ${PKG}`).trim(), out = async (name, go) => {
       await c.p.ev("__ullim.go('home')"); await sleep(500); await go(); await sleep(1500);
