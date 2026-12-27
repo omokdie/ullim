@@ -266,7 +266,7 @@ final class Screen {
     }
 
     /* ---------------- 이 기기에서 되는 것 (설정 화면 · web/js/app.js sysGroup) ---------------- */
-    /** One UI 판 (예: 9.0 → 900). 삼성 휴대폰이 아니면 0 */
+    /** One UI 판 (예: 9.0 → 900, 8.5 → 805 — 시스템 값은 '큰 수 × 10000 + 작은 수 × 100 + 90000'). 삼성 휴대폰이 아니면 0 */
     static int oneUi() {
         try { int v = Build.VERSION.class.getDeclaredField("SEM_PLATFORM_INT").getInt(null) - 90000; return v > 0 ? v / 100 : 0; } catch (Throwable e) { return 0; }
     }
@@ -277,8 +277,8 @@ final class Screen {
         try {
             o.put("sdk", v);
             if (v >= 29) o.put("night", isNight(a.getResources().getConfiguration()));
-            o.put("oneui", one / 100.0);
-            o.put("name", one > 0 ? "One UI " + one / 100 + (one % 100 > 0 ? "." + one % 100 / 10 : "") + " · 안드로이드 " + Build.VERSION.RELEASE : "안드로이드 " + Build.VERSION.RELEASE);
+            o.put("oneui", one / 100 + one % 100 / 10.0);
+            o.put("name", one > 0 ? "One UI " + one / 100 + (one % 100 > 0 ? "." + one % 100 : "") + " · 안드로이드 " + Build.VERSION.RELEASE : "안드로이드 " + Build.VERSION.RELEASE);
             o.put("live", SleepLive.state(a));
             o.put("promoted", SleepLive.promotes(a));
             o.put("pip", pipAble());

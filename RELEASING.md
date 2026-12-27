@@ -98,7 +98,7 @@ xvfb-run -a node test/electron_playlist_test.js <electron> build/desktop-app /tm
 xvfb-run -a node test/electron_update_test.js <electron> build/desktop-app     # 자동 업데이트 (가짜 GitHub · 받기 · 거절 · 닫을 때 /S · 다시 시작 /RELAUNCH)
 xvfb-run -a node test/electron_theme_test.js <electron> build/desktop-app      # 테마에 맞춰 창 아이콘(흰/검은 바탕) · 창 바탕색
 xvfb-run -a node test/electron_codec_test.js <electron> build/desktop-app      # 코덱 엔진을 app:// 로 (먼저 /tmp/codec 에 a.dsf · a.wv · a_alac.m4a)
-xvfb-run -a node test/electron_window_test.js <electron> build/desktop-app     # (1.4.0) 가려짐 · 최소화면 그리기 쉼 · 미니 창 · 작업 표시줄 · Windows 강조 색
+xvfb-run -a node test/electron_window_test.js <electron> build/desktop-app     # (1.4.0) 최소화 · 숨김이면 그리기 쉼 · 미니 창 · 작업 표시줄 · Windows 강조 색
 python3 test/ui_motion_test.py                 # (1.4.0) 재생 화면 끌기 · 뒤로 가기 미리 보기 · 물결 막대 · 위젯 색 · 기기별 설정 · 이어 하기 (가짜 안드로이드 · PC)
 bash test/wine_installer_test.sh dist/Ullim-Setup-<이전>.exe dist/Ullim-Setup-<새>.exe   # 설치 프로그램: 덮어 설치(업데이트) · 빠진 부품 지움 · 크기 기록 · 제거 (wine)
 xvfb-run -a <electron> --no-sandbox test/mem_driver.js build/desktop-app /tmp/memlib   # (선택) 장면별 메모리 — 개발자 도구 없이 · --gc · --dump

@@ -3643,10 +3643,9 @@ const VZ = [
 ].map(v => ({ ...v, g: v.c.getContext('2d'), w: 0, h: 0, bars: new Float32Array(64), paths: null, dirty: true }));
 const vizOff = () => S.viz === false || isSaving();
 function sizeViz(v) {
-  const dpr = Math.min(2, window.devicePixelRatio || 1), w = v.c.clientWidth, h = v.c.clientHeight;
-  if (v.w === w && v.h === h && v.dpr === dpr) return;
-  v.w = w; v.h = h; v.dpr = dpr;
-  v.c.width = Math.round(w * dpr); v.c.height = Math.round(h * dpr);
+  const dpr = Math.min(2, window.devicePixelRatio || 1), w = v.w = v.c.clientWidth, h = v.h = v.c.clientHeight, pw = Math.round(w * dpr), ph = Math.round(h * dpr);
+  if (!w || !h || (v.c.width === pw && v.c.height === ph && v.dpr === dpr)) return;      // 가려진 동안에도 그림은 그대로 둠 → 재생 화면을 열 때마다 새로 만들지 않음
+  v.dpr = dpr; v.c.width = pw; v.c.height = ph;
   v.g.setTransform(dpr, 0, 0, dpr, 0, 0);
   drawViz(v, true);
 }
