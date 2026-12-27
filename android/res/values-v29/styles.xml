@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 안드로이드 10 부터: 휴대폰의 밝은 · 어두운 화면을 따라가고, 시스템 창(고르기 목록 · 권한 등)도 그 휴대폰의 모양(One UI · Pixel)으로 -->
+    <style name="AppTheme" parent="@android:style/Theme.DeviceDefault.DayNight">
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowBackground">@color/splash</item>
+        <item name="android:colorAccent">@color/accent</item>
+    </style>
+</resources>

@@ -697,19 +697,19 @@ function artDataUrl(blob) {
 }
 
 /* ======================= 외부 연동 ======================= */
-function pushNowPlaying(withArt) {
-  if (!platform.nowPlaying) return;
+function nowInfo() {
   const t = list[P.index], a = engine.deck.a;
-  const info = t ? {
+  return t ? {
     hasTrack: true, title: displayTitle(t), artist: t.artist || '', album: t.album || '', playing: !a.paused, rate: a.playbackRate || 1, shuffle: !!S.shuffle, repeat: S.repeat || 'all',
     position: Math.round((a.currentTime || 0) * 1000), duration: Math.round((isFinite(a.duration) ? a.duration : t.duration || 0) * 1000),
   } : { hasTrack: false, playing: false };
-  if (withArt && t && platform.name === 'android') {
-    if (P.artBlob) artDataUrl(P.artBlob).then(d => platform.nowPlaying({ ...info, art: d })).catch(() => platform.nowPlaying({ ...info, art: '' }));
-    else platform.nowPlaying({ ...info, art: '' });
-    return;
-  }
-  platform.nowPlaying(info);
+}
+function pushNowPlaying(withArt) {
+  if (!platform.nowPlaying) return;
+  if (!withArt || platform.name !== 'android' || !list[P.index]) { platform.nowPlaying(nowInfo()); return; }
+  // 그림을 바꾸는 사이에 재생 · 멈춤이나 곡이 바뀔 수 있음 → 상태는 보내는 순간에 읽음 (옛 '멈춤'이 나중에 닿으면 재생 중인데 알림 · 위젯이 멈춤으로 보임)
+  const key = list[P.index].key, send = art => { const t = list[P.index]; if (t && t.key === key) platform.nowPlaying({ ...nowInfo(), art }); };
+  if (P.artBlob) artDataUrl(P.artBlob).then(send, () => send('')); else send('');
 }
 function updateMediaSession() {
   if (!('mediaSession' in navigator)) return;
@@ -3553,7 +3553,8 @@ function syncLyrics(force) {
 let vizColor = '';
 const mqDark = matchMedia('(prefers-color-scheme: dark)');
 const ACCENTS = { blue: '#4c9dff', mint: '#1fc8a0', coral: '#ff7158', violet: '#8f7dff', amber: '#f2b33d' };
-const isDark = () => (S.theme === 'system' ? mqDark.matches : S.theme === 'dark');
+let phoneNight = platform.night ? platform.night(n => { phoneNight = n; if (S.theme === 'system') applyTheme(); }) : null;      // 휴대폰이 어두운 화면인지 — 모르면 화면 엔진이 알려 주는 대로
+const isDark = () => (S.theme === 'system' ? (phoneNight == null ? mqDark.matches : phoneNight) : S.theme === 'dark');
 const SYS = { color: null };                               // 시스템 색 (platform.systemColor)
 function applyAccent() {
   const root = document.documentElement, st = root.style, dark = isDark();
@@ -3578,10 +3579,11 @@ function applyTheme() {
   applyAccent(); applyTint();
   const logo = theme === 'dark' ? 'img/icon-dark.png' : 'img/icon.png';     // 로고 바탕: 밝은 화면 흰색 · 어두운 화면 검정
   document.querySelectorAll('.brand img, link[rel=icon]').forEach(n => { if (n.tagName === 'LINK') n.href = logo; else if (!n.src.endsWith(logo)) n.src = logo; });
+  if (platform.opt) platform.opt('sysTheme', S.theme === 'system');
   if (platform.setTheme) platform.setTheme(getComputedStyle(root).getPropertyValue('--bg').trim(), theme === 'light');
   if (NAV.view === 'eq') drawCurve();
 }
-mqDark.addEventListener('change', () => { if (S.theme === 'system') applyTheme(); });
+mqDark.addEventListener('change', () => { if (S.theme === 'system' && phoneNight == null) applyTheme(); });
 if (platform.systemColor) platform.systemColor(c => { if (c === SYS.color) return; SYS.color = c; if (S.accent === 'system') { applyAccent(); applyTint(); } if (NAV.view === 'set') renderSettings(); else SETV.dirty = true; });
 // 폰 ↔ 넓은 화면 (창 크기 · 화면 회전 · 폴드 펼침)
 let lastNarrow = narrow(), lastPair = pair();

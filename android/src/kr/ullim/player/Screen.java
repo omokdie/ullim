@@ -43,6 +43,7 @@ import android.window.OnBackAnimationCallback;
 import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
 import android.window.SplashScreenView;
+import android.window.SystemOnBackInvokedCallbacks;
 
 import org.json.JSONObject;
 
@@ -65,30 +66,30 @@ final class Screen {
     // 뒤로 가기
     Object backCb;                             // 걸어 둔 콜백 (안드로이드 13+)
     boolean backWanted;                        // 앱 안에서 뒤로 갈 곳이 있음
-    final boolean mainRoot;                    // 홈 화면에서 연 앱: 뒤로 가기를 시스템에 맡겨도 끝나지 않고 홈으로 감
+    private boolean backHome;                  // 걸어 둔 콜백이 '홈으로 보내기'(36+)인지
     // 떠 있는 작은 창
     boolean pipAuto, inPip;
     // 이어 듣기 (안드로이드 17)
     boolean handoff = true;
     long bornAt = SystemClock.elapsedRealtime();
+    // 지금 화면 설정 (바뀌면 onConfig)
+    private int dpi;
+    private boolean night;
 
     Screen(MainActivity activity) {
         a = activity;
+        final Configuration c = a.getResources().getConfiguration();
+        dpi = c.densityDpi; night = isNight(c);
         root = new FrameLayout(a);
-        mainRoot = isMain(a.getIntent());
         final Window w = a.getWindow();
         if (Build.VERSION.SDK_INT >= 30) V30.edge(this, w);
         else { w.setStatusBarColor(0xFF171A1F); w.setNavigationBarColor(0xFF171A1F); }
         if (Build.VERSION.SDK_INT >= 31) V31.splash(this);
     }
     void attach() {
-        if (!mainRoot && Build.VERSION.SDK_INT >= 33) backState(false);     // 파일로 연 앱: 뒤로 가기가 앱을 끝내지 않게 늘 받음
+        backState(false);
         Fold.watch(this);
         if (Build.VERSION.SDK_INT >= 25) V25.shortcuts(a);
-    }
-
-    static boolean isMain(Intent i) {
-        return i != null && Intent.ACTION_MAIN.equals(i.getAction()) && i.hasCategory(Intent.CATEGORY_LAUNCHER) && i.getData() == null;
     }
 
     /* ---------------- 색 · 가장자리 ---------------- */
@@ -122,14 +123,48 @@ final class Screen {
         a.js("window.__ullimInsets && window.__ullimInsets(" + s + ")");
     }
 
+    /* ---------------- 설정이 바뀜: 밝은 · 어두운 화면, 화면 배율 ---------------- */
+    static boolean isNight(Configuration c) { return (c.uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES; }
+    void onConfig(Configuration c) {
+        final boolean n = isNight(c);
+        if (n != night) { night = n; if (Build.VERSION.SDK_INT >= 29) a.js("window.__ullimNight && window.__ullimNight(" + n + ")"); }
+        if (c.densityDpi != dpi) {
+            dpi = c.densityDpi;
+            root.requestApplyInsets();
+            a.main.postDelayed(() -> refit(5), 120);
+            a.main.postDelayed(() -> refit(3), 900);
+        }
+    }
+    /** 화면 밀도가 바뀌면(설정의 화면 크기 · 다른 디스플레이로 옮긴 창 · 접었다 펴기) 웹뷰가 폭을 옛 밀도로 잰 채 남아 오른쪽 · 아래가 잘리거나 빔.
+        크기를 1px 줄였다 되돌리면 다시 재므로, 맞을 때까지 몇 번만 */
+    private void refit(final int left) {
+        if (a.web == null) return;
+        final int want = Math.round(a.web.getWidth() / a.getResources().getDisplayMetrics().density);
+        a.web.evaluateJavascript("innerWidth", v -> {
+            int got;
+            try { got = Math.round(Float.parseFloat(v)); } catch (Exception e) { return; }
+            if (a.web == null || left <= 0 || Math.abs(got - want) <= 1) return;
+            side(1);
+            a.main.postDelayed(() -> { side(0); a.main.postDelayed(() -> refit(left - 1), 120); }, 50);
+        });
+    }
+    private void side(int px) {
+        if (a.web == null) return;
+        final FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) a.web.getLayoutParams();
+        p.rightMargin = px; a.web.setLayoutParams(p);
+    }
+
     /* ---------------- 뒤로 가기 ---------------- */
+    /** 처음 화면에서의 뒤로 가기는 앱을 끝내지 않고 홈으로 보내야 소리가 이어진다. 시스템이 스스로 그렇게 해 주는 것은 홈 화면의 아이콘으로 연 때뿐이라
+        (위젯 · 알림 · 빠른 설정 · 설치 직후의 [열기] 로 열면 앱을 끝내 버림) 늘 우리가 받는다. 36 부터는 시스템의 '홈으로 보내기'를 걸어 홈이 비치는 미리 보기까지 나옴 */
     void backState(boolean can) {
         backWanted = can;
         if (Build.VERSION.SDK_INT < 33) return;          // 그 전 판은 onBackPressed
-        final boolean on = can || !mainRoot;
-        if (on == (backCb != null)) return;
-        if (on) { backCb = Build.VERSION.SDK_INT >= 34 ? V34.back(this) : V33.back(this); V33.register(a, backCb); }
-        else { V33.unregister(a, backCb); backCb = null; }
+        final boolean home = !can && Build.VERSION.SDK_INT >= 36;
+        if (backCb != null) { if (home == backHome) return; V33.unregister(a, backCb); }
+        backHome = home;
+        backCb = home ? V36.home(a) : Build.VERSION.SDK_INT >= 34 ? V34.back(this) : V33.back(this);
+        V33.register(a, backCb);
     }
     /** 앱 안에서 뒤로 — 갈 곳이 없으면 앱을 뒤로 보냄 (소리는 이어짐) */
     void back() {
@@ -210,6 +245,7 @@ final class Screen {
         JSONObject o = new JSONObject();
         try {
             o.put("sdk", v);
+            if (v >= 29) o.put("night", isNight(a.getResources().getConfiguration()));
             o.put("oneui", one / 100.0);
             o.put("name", one > 0 ? "One UI " + one / 100 + (one % 100 > 0 ? "." + one % 100 / 10 : "") + " · 안드로이드 " + Build.VERSION.RELEASE : "안드로이드 " + Build.VERSION.RELEASE);
             o.put("live", SleepLive.state(a));
@@ -377,6 +413,10 @@ final class Screen {
         static void pace(View v, boolean fast) { v.setRequestedFrameRate(fast ? View.REQUESTED_FRAME_RATE_CATEGORY_HIGH : View.REQUESTED_FRAME_RATE_CATEGORY_NO_PREFERENCE); }
     }
 
+    static final class V36 {
+        static Object home(Activity a) { return SystemOnBackInvokedCallbacks.moveTaskToBackCallback(a); }
+    }
+
     /** 안드로이드 17: 다른 기기에서 이어 하기 (Continue On) */
     static final class V37 {
         static final String K = "handoff";
@@ -449,6 +489,4 @@ final class Screen {
         if (unfold != null) { unfold.run(); unfold = null; }
         if (Build.VERSION.SDK_INT >= 33 && backCb != null) { V33.unregister(a, backCb); backCb = null; }
     }
-
-    static int night(Configuration c) { return c.uiMode & Configuration.UI_MODE_NIGHT_MASK; }
 }

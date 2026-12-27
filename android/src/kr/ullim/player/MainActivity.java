@@ -58,6 +58,7 @@ public class MainActivity extends Activity {
     static volatile String resumeHint;
     static final long[] goneAt = new long[4];
     static int goneN;
+    static final int DARK = 0xFF07080A, LIGHT = 0xFFF3F4F7;       // 화면 바탕 (web/css/app.css --bg)
     final Handler main = new Handler(Looper.getMainLooper());
     String appVersion = "1";
     WebView web;
@@ -76,12 +77,15 @@ public class MainActivity extends Activity {
         Now.load(this);
         SleepLive.on = prefs().getBoolean("liveSleep", true);
         scr = new Screen(this);
-        final int bg = prefs().getInt("bg", 0xFF0F1114);       // 지난번에 쓰던 화면 바탕 (밝게 쓰는 사람에게 검은 화면이 번쩍이지 않게)
+        int bg = prefs().getInt("bg", DARK);                    // 지난번에 쓰던 화면 바탕 (밝게 쓰는 사람에게 검은 화면이 번쩍이지 않게)
+        boolean light = prefs().getBoolean("light", false);
+        final boolean night = Screen.isNight(getResources().getConfiguration());
+        if (Build.VERSION.SDK_INT >= 29 && light == night && prefs().getBoolean("sysTheme", !prefs().contains("bg"))) { light = !night; bg = light ? LIGHT : DARK; }     // '시스템' 테마: 그사이 휴대폰의 밝기가 바뀜
 
         web = new WebView(this);
         web.setBackgroundColor(bg);
         scr.root.setBackgroundColor(bg);
-        scr.bars(String.format("#%06x", bg & 0xFFFFFF), prefs().getBoolean("light", false));
+        scr.bars(String.format("#%06x", bg & 0xFFFFFF), light);
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
@@ -175,6 +179,7 @@ public class MainActivity extends Activity {
         super.onConfigurationChanged(c);
         final String p = scr.palette();
         if (!p.equals(lastPalette)) { lastPalette = p; js("window.__ullimPalette && window.__ullimPalette(" + JSONObject.quote(p) + ")"); }
+        scr.onConfig(c);
     }
 
     @Override
@@ -384,6 +389,7 @@ public class MainActivity extends Activity {
     void option(String key, boolean on) {
         if ("liveSleep".equals(key)) { SleepLive.on = on; prefs().edit().putBoolean("liveSleep", on).apply(); if (!on || askNotifications()) SleepLive.refresh(this); }
         else if ("handoff".equals(key)) { scr.handoff = on; scr.onNow(); }
+        else if ("sysTheme".equals(key)) prefs().edit().putBoolean("sysTheme", on).apply();
     }
 
     /** 알림 권한 (안드로이드 13+): 수면 타이머 알림을 처음 쓸 때 한 번만 물음. 재생 알림은 권한 없이도 미디어 컨트롤에 나옴. true = 지금 알림을 띄워도 됨 */
@@ -481,10 +487,12 @@ public class MainActivity extends Activity {
     void applyBars(String hex, boolean light) {
         scr.bars(hex, light);
         try {
-            final int c = android.graphics.Color.parseColor(hex.trim());
-            if (c != prefs().getInt("bg", 0) || light != prefs().getBoolean("light", false)) {
-                prefs().edit().putInt("bg", c).putBoolean("light", light).apply();
-                if (Build.VERSION.SDK_INT >= 31) getSplashScreen().setSplashScreenTheme(light ? R.style.SplashLight : R.style.SplashDark);      // 다음에 켤 때의 화면도 앱에서 고른 밝기로
+            final int c = android.graphics.Color.parseColor(hex.trim()), splash = prefs().getBoolean("sysTheme", true) ? 0 : light ? 1 : 2;
+            web.setBackgroundColor(c);
+            if (c != prefs().getInt("bg", 0) || light != prefs().getBoolean("light", false)) prefs().edit().putInt("bg", c).putBoolean("light", light).apply();
+            if (Build.VERSION.SDK_INT >= 31 && splash != prefs().getInt("splash", -1)) {      // 다음에 켤 때의 화면도 앱에서 고른 밝기로 (0 = 휴대폰을 따라감)
+                prefs().edit().putInt("splash", splash).apply();
+                getSplashScreen().setSplashScreenTheme(splash == 0 ? 0 : light ? R.style.SplashLight : R.style.SplashDark);
             }
         } catch (Exception e) { /* noop */ }
     }

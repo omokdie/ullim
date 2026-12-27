@@ -19,6 +19,7 @@ if [ "$WHAT" = image ]; then
     IMAGE=$(pick "system-images;android-$2(\.[0-9]+)?;$t;x86_64" || true)
     [ -n "$IMAGE" ] && break
   done
+  grep "system-images;android-$2" "$L" | grep x86_64 | tr '\n' ' ' || true; echo
   [ -n "$IMAGE" ] || { echo "API $2 의 시스템 그림이 없어요:"; grep "system-images;android-$2" "$L" || true; exit 1; }
   want+=("$IMAGE" emulator platform-tools)
   echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"

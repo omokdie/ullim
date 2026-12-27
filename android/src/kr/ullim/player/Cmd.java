@@ -13,7 +13,7 @@ public class Cmd extends BroadcastReceiver {
     static final String ACT = "kr.ullim.player.CMD", K_CMD = "cmd", K_ARG = "arg";
     static final int FLAGS = PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT;
 
-    /** 앱을 여는 인텐트. MAIN · LAUNCHER 로 두어야 뒤로 가기가 앱을 끝내지 않고 홈으로 보냄 (소리가 이어짐) */
+    /** 앱을 여는 인텐트 — 아이콘을 누른 것과 같은 MAIN · LAUNCHER 라 이미 열린 앱이 그대로 앞으로 나옴 */
     static Intent openIntent(Context c, String cmd, String arg) {
         Intent i = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClass(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         if (cmd != null) { i.putExtra(K_CMD, cmd); if (arg != null) i.putExtra(K_ARG, arg); }

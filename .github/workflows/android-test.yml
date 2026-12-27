@@ -25,10 +25,13 @@ jobs:
       matrix:
         include:
           - { api: '37', gpu: software }
-          - { api: '37', gpu: lavapipe }
           - { api: '37', gpu: swangle }
+          - { api: '36', gpu: software }
+          - { api: '35', gpu: software }
           - { api: '34', gpu: software }
-          - { api: '34', gpu: swangle }
+          - { api: '33', gpu: software }
+          - { api: '31', gpu: software }
+          - { api: '30', gpu: software }
     steps:
       - uses: actions/checkout@v5
       - name: KVM

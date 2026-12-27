@@ -219,6 +219,18 @@ def remote(b):
     ev("__ullim.S.accent = 'system'; __ullim.applyTheme()"); c = ev("getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()")
     ev("__ullimPalette('#d0503a')"); time.sleep(.1); c2 = ev("getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()")
     check('system_color', c.startswith('#') and c2.startswith('#') and c != c2, (c, c2))
+    # 앨범 그림을 바꾸는 사이에 재생을 누름 (앱이 닫힌 뒤 위젯으로 이어 듣기) → 나중에 닿는 그림 소식이 옛 '멈춤'을 싣지 않아야 함
+    ev("(() => { const f = FileReader.prototype.readAsDataURL; window.__slow = f; FileReader.prototype.readAsDataURL = function (b) { setTimeout(() => f.call(this, b), 900); }; })()")
+    k = ev("__ullim.list.findIndex((t, i) => i !== __ullim.P.index && /cbr_v23|m4a|flac/.test(t.key))"); ev(f"__np.length = 0; __ullim.playIndex({k}, {{ autoplay: false }})"); time.sleep(.35); ev("__ullimCommand('resume')")
+    try: pg.wait_for_function('__np.some(x => x.art)', timeout=6000)
+    except Exception: pass
+    time.sleep(.2); np = ev("__np.map(x => [x.title, x.playing, !!x.art])"); check('late_art_keeps_playing', not ev('__ullim.engine.deck.a.paused') and any(x[2] for x in np) and np[-1][1] is True and all(x[1] for x in np if x[2]), np)
+    ev("void (FileReader.prototype.readAsDataURL = window.__slow)")
+    # 휴대폰의 밝은 · 어두운 화면: '시스템' 테마만 따라감 (웹뷰의 prefers-color-scheme 와 상관없이)
+    th = lambda: ev('document.documentElement.dataset.theme')
+    ev("__ullimNight(false)"); a1 = th(); ev("__ullimNight(true)"); a2 = th(); ev("__ullim.S.theme = 'light'; __ullim.applyTheme(); __ullimNight(true)"); a3 = th()
+    ev("__ullim.S.theme = 'dark'; __ullim.applyTheme(); __ullimNight(false)"); a4 = th(); ev("__ullim.S.theme = 'system'; __ullim.applyTheme()"); a5 = th()
+    check('phone_night', [a1, a2, a3, a4, a5] == ['light', 'dark', 'light', 'dark', 'light'], (a1, a2, a3, a4, a5))
     check('remote_no_errors', not pg.errs, pg.errs[:3])
     pg.context.close()
 

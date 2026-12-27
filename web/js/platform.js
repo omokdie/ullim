@@ -95,7 +95,7 @@ function androidPlatform() {
   };
   W.__ullimCommand = (c, a) => emitCmd(c, a);
   W.__ullimOpen = json => { try { emitOpen(JSON.parse(json)); } catch (e) { /* noop */ } };
-  const netFns = [], outFns = [], pipFns = [], colorFns = [], tileFns = [];
+  const netFns = [], outFns = [], pipFns = [], colorFns = [], tileFns = [], nightFns = [];
   const has = m => typeof A[m] === 'function';
   const json = (m, d) => { try { return JSON.parse(A[m]() || 'null') || d; } catch (e) { return d; } };
   const root = document.documentElement;
@@ -119,6 +119,7 @@ function androidPlatform() {
   W.__ullimTile = r => { for (const f of tileFns) { try { f(r); } catch (e) { /* noop */ } } };
   W.__ullimPip = on => { for (const f of pipFns) { try { f(!!on); } catch (e) { console.warn(e); } } };
   W.__ullimPalette = c => { for (const f of colorFns) { try { f(c || null); } catch (e) { /* noop */ } } };
+  W.__ullimNight = on => { for (const f of nightFns) { try { f(!!on); } catch (e) { console.warn(e); } } };
   W.__ullimNet = t => { for (const f of netFns) { try { f(t); } catch (e) { /* noop */ } } };
   W.__ullimAudioOut = json => { let o; try { o = JSON.parse(json); } catch (e) { return; } for (const f of outFns) { try { f(o); } catch (e) { /* noop */ } } };
   const call = (method, ...args) => new Promise((resolve, reject) => {
@@ -157,6 +158,9 @@ function androidPlatform() {
     pip: has('pip') && json('sys', {}).pip ? { enter: () => { try { A.pip('enter'); } catch (e) { /* noop */ } }, auto: v => { try { A.pip(v ? 'auto' : 'manual'); } catch (e) { /* noop */ } } } : null,
     onPip: f => pipFns.push(f),
     onTile: f => tileFns.push(f),
+    // 휴대폰이 어두운 화면인지 (안드로이드 10+). 웹뷰의 prefers-color-scheme 는 앱의 바탕 테마만 봐서 휴대폰 설정을 따라가지 않음
+    // 지금 값(모르면 null)을 돌려주고, 바뀌면 f 로 알림
+    night: f => { nightFns.push(f); const n = json('sys', {}).night; return n == null ? null : !!n; },
     systemColor: f => { colorFns.push(f); if (has('palette')) { try { const c = A.palette(); if (c) f(c); } catch (e) { /* noop */ } } },
     // 화면의 아무 곳에서나 색 뽑기 (안드로이드 17 시스템 스포이트) → '#rrggbb', 고르지 않으면 null
     eyeDropper: json('sys', {}).eyeDropper ? () => call('eyeDropper') : null,
