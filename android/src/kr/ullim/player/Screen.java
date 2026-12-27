@@ -91,7 +91,6 @@ final class Screen {
     void attach() {
         backState(false);
         Fold.watch(this);
-        if (Build.VERSION.SDK_INT >= 25) V25.shortcuts(a);
     }
 
     /* ---------------- 색 · 가장자리 ---------------- */
@@ -282,21 +281,20 @@ final class Screen {
     /* ================================================================ 판별 묶음 */
     @TargetApi(25)
     static final class V25 {
-        /** 앱 아이콘을 길게 누르면 나오는 메뉴. (고정 메뉴(XML)는 누를 때 시스템이 앱을 새로 시작시켜 소리가 끊기므로 코드로 등록) */
-        static void shortcuts(MainActivity a) {
+        /** 앱 아이콘을 길게 누르면 나오는 메뉴. (고정 메뉴(XML)는 누를 때 시스템이 앱을 새로 시작시켜 소리가 끊기므로 코드로 등록). 뒤 스레드에서 부름 */
+        static void shortcuts(Context c) {
             try {
-                ShortcutManager m = a.getSystemService(ShortcutManager.class);
-                m.setDynamicShortcuts(Arrays.asList(
-                        one(a, 0, "resume", null, "이어서 듣기", R.drawable.ic_s_resume_fg, "resume"),
-                        one(a, 1, "shuffleAll", null, "모든 곡 섞어 듣기", R.drawable.ic_s_shuffle_fg, "shuffle"),
-                        one(a, 2, "open", "recent", "최근에 들은 곡", R.drawable.ic_s_recent_fg, "recent"),
-                        one(a, 3, "open", "fx", "음장", R.drawable.ic_s_fx_fg, "fx")));
+                c.getSystemService(ShortcutManager.class).setDynamicShortcuts(Arrays.asList(
+                        one(c, 0, "resume", null, "이어서 듣기", R.mipmap.ic_s_resume, R.drawable.ic_s_resume_fg),
+                        one(c, 1, "shuffleAll", null, "모든 곡 섞어 듣기", R.mipmap.ic_s_shuffle, R.drawable.ic_s_shuffle_fg),
+                        one(c, 2, "open", "recent", "최근에 들은 곡", R.mipmap.ic_s_recent, R.drawable.ic_s_recent_fg),
+                        one(c, 3, "open", "fx", "음장", R.mipmap.ic_s_fx, R.drawable.ic_s_fx_fg)));
             } catch (Exception e) { /* noop */ }
         }
-        static ShortcutInfo one(Context c, int rank, String cmd, String arg, String label, int fg, String img) {
-            int icon = Build.VERSION.SDK_INT >= 26 ? c.getResources().getIdentifier("ic_s_" + img, "mipmap", c.getPackageName()) : 0;
+        /** round: 모양을 폰에 맞춰 오려 주는 아이콘 (안드로이드 8+) */
+        static ShortcutInfo one(Context c, int rank, String cmd, String arg, String label, int round, int plain) {
             return new ShortcutInfo.Builder(c, cmd + (arg != null ? "-" + arg : "")).setShortLabel(label).setLongLabel(label).setRank(rank)
-                    .setIcon(Icon.createWithResource(c, icon != 0 ? icon : fg)).setIntent(Cmd.openIntent(c, cmd, arg)).build();
+                    .setIcon(Icon.createWithResource(c, Build.VERSION.SDK_INT >= 26 ? round : plain)).setIntent(Cmd.openIntent(c, cmd, arg)).build();
         }
     }
 
@@ -305,11 +303,9 @@ final class Screen {
         static final Rational RATIO = new Rational(2, 1);
         static PictureInPictureParams params(Screen s) {
             final PictureInPictureParams.Builder b = new PictureInPictureParams.Builder().setAspectRatio(RATIO);
-            final List<RemoteAction> l = new ArrayList<>();
-            l.add(act(s.a, R.drawable.ic_n_prev, "이전 곡", "prev"));
-            l.add(act(s.a, Now.playing ? R.drawable.ic_n_pause : R.drawable.ic_n_play, Now.playing ? "일시정지" : "재생", "toggle"));
-            l.add(act(s.a, R.drawable.ic_n_next, "다음 곡", "next"));
-            b.setActions(l);
+            final RemoteAction play = act(s.a, Now.playing ? R.drawable.ic_n_pause : R.drawable.ic_n_play, Now.playing ? "일시정지" : "재생", "toggle");
+            final List<RemoteAction> l = Arrays.asList(act(s.a, R.drawable.ic_n_prev, "이전 곡", "prev"), play, act(s.a, R.drawable.ic_n_next, "다음 곡", "next"));
+            if (Build.VERSION.SDK_INT < 37 || !V37.actions(b, l, play)) b.setActions(l);
             if (Build.VERSION.SDK_INT >= 31) V31.pip(s, b);
             if (Build.VERSION.SDK_INT >= 33) V33.pip(b);
             return b.build();
@@ -438,6 +434,11 @@ final class Screen {
     static final class V37 {
         static final String K = "handoff";
         static boolean last;
+        /** 17 QPR2(37.2)의 새 작은 창 메뉴: 재생 단추를 가운데에 크게. 빌드는 37.0 으로 하므로 이름으로 찾아 부름 */
+        static boolean actions(PictureInPictureParams.Builder b, List<RemoteAction> l, RemoteAction main) {
+            if (Build.VERSION.SDK_INT_FULL < 3700002) return false;
+            try { PictureInPictureParams.Builder.class.getMethod("setActions", List.class, RemoteAction.class).invoke(b, l, main); return true; } catch (Exception e) { return false; }
+        }
         static void handoff(Screen s) {
             final boolean want = s.handoff && Now.hasTrack;
             if (want == last && s.a.isHandoffEnabled() == want) return;

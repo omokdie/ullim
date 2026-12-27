@@ -382,7 +382,9 @@ public class MainActivity extends Activity {
         pendingCmd.clear();
         Widgets.push(this);
         Tiles.push(this);
-        main.postDelayed(() -> { if (Now.alive() && Now.cover != null) Widgets.preview(getApplicationContext()); }, 20000);
+        final android.content.Context app = getApplicationContext();
+        if (Build.VERSION.SDK_INT >= 25) Now.IO.execute(() -> Screen.V25.shortcuts(app));      // 시스템에 등록하는 일이라 앱이 다 뜬 뒤에, 뒤에서
+        main.postDelayed(() -> { if (Now.alive() && Now.cover != null) Widgets.preview(app); }, 20000);
     }
 
     /** 앱 설정에서 켜고 끄는 것 (화면 쪽에 저장되어 있고, 켤 때마다 알려 줌) */

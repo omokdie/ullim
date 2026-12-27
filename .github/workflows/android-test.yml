@@ -10,6 +10,6 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
-      - run: bash build/ci_android_sdk.sh
+      - run: bash build/ci_android_sdk.sh lint
       - run: SIGN=0 bash build/build_android.sh | tail -2
-      - run: bash build/lint_try.sh
+      - run: bash build/android_lint.sh

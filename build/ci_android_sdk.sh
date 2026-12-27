@@ -3,6 +3,7 @@
 #   ci_android_sdk.sh                 platform(android.jar) + build-tools
 #   ci_android_sdk.sh tools           build-tools 만 (서명 확인)
 #   ci_android_sdk.sh image <API>     가상 기기 (에뮬레이터 · 시스템 그림까지) → IMAGE 도 적음
+#   ci_android_sdk.sh lint            가장 새 cmdline-tools 의 lint 까지 → LINT 도 적음 (깔려 있던 옛 lint 는 36.1 같은 작은 판을 모름)
 # 꾸러미 이름이 'android-37' 인지 'android-37.0' 인지 판마다 달라 목록에서 찾는다.
 set -euo pipefail
 SM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
@@ -23,6 +24,10 @@ if [ "$WHAT" = image ]; then
   [ -n "$IMAGE" ] || { echo "API $2 의 시스템 그림이 없어요:"; grep "system-images;android-$2" "$L" || true; exit 1; }
   want+=("$IMAGE" emulator platform-tools)
   echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+fi
+if [ "$WHAT" = lint ]; then
+  C=$(pick 'cmdline-tools;[0-9]+\.[0-9]+'); want+=("$C")
+  echo "LINT=$ANDROID_HOME/cmdline-tools/${C#*;}/bin/lint" >> "$GITHUB_ENV"
 fi
 echo "설치: ${want[*]}"
 "$SM" --install "${want[@]}" 2>&1 | grep -vE '^\[|^Warning: (Errors|This version|Dependant)' | tail -5 || true
