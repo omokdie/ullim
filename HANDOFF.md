@@ -1,6 +1,6 @@
 # 울림 — 작업 인계 문서 (Handoff)
 
-> 갱신: 2026-12-11 KST (1.3.2 — 백그라운드 재생 중 다른 앱을 쓸 때 끊김 · 재생 안정성 진단 · 화면 엔진이 죽어도 이어 재생, 빌드 · 릴리스를 GitHub Actions 로). 다음 세션은 이 문서 → `README.md` → `RELEASING.md` → `lyrics/README.md` 순서로 읽으면 됩니다.
+> 갱신: 2026-12-28 KST (1.4.0 — 안드로이드 17 · One UI 9 기능, 움직임 · 배터리 · 속도, PC 미니 창). 다음 세션은 이 문서 → `README.md` → `RELEASING.md` → `lyrics/README.md` 순서로 읽으면 됩니다.
 > 소스: **GitHub `omokdie/ullim` (공개, main)**. 클라우드 세션 작업 폴더 `/home/claude/ullim` (origin = 위 저장소).
 
 ## 1. 사용자 요구사항 (반영 상태)
@@ -39,6 +39,8 @@
 | 30 | 1.3.1: 파일 여러 개를 선택해서 플레이리스트 만들기 | ✅ 아래 1.3.1 절 — 모든 목록에서 여러 곡 선택 → 새 플레이리스트로, ＋ → 파일(폴더)을 골라 새 플레이리스트로, 모든 곡에서 골라 넣기 |
 | 31 | 1.3.1: 똑같이 여러 개 선택해서 다른 플레이리스트로 이동 | ✅ 선택 막대 · 곡 메뉴의 **이동** (듣던 곡을 옮겨도 끊기지 않음) |
 | 32 | 1.3.2: 백그라운드로 음악을 켜 두고 다른 앱에서 화면을 바꾸면 끊김 + 여러 방향으로 최적화 · 버그 수정 | ✅ 아래 1.3.2 절 — 휴대폰 출력 버퍼 0.15초(설정으로 끌 수 있음), 끊김 · 바깥 멈춤 진단, 엔진 감시, 화면 엔진이 죽으면 이어 재생 |
+| 33 | 1.4.0: 안드로이드 17 · 갤럭시 One UI 9 이상에서 나온 기능을 전부 쓸 수 있게(기능 · 디자인), 버전에 맞게 최적화 + 추가 기능 | ✅/△ 아래 1.4.0 절 — 위젯 · 빠른 설정 · 실시간 정보 · 떠 있는 가사 · 뒤로 가기 미리 보기 · 이어 하기 … One UI 전용 모양(잠금 화면 · 커버 화면 위젯, 나우 바)은 실제 갤럭시 확인 전 |
+| 34 | 1.4.0: 모션을 더 부드럽고 렉 덜, 배터리 덜 쓰면서 성능은 더 좋게 (PC 도) | ✅ 아래 1.4.0 절 — `motion.js`, 그리는 일 줄이기, 안 보이면 쉬기 |
 
 ## 2. 구조 요약
 
@@ -46,7 +48,7 @@
 - 가사 `web/js/lyrics.js`: `guessQuery`(태그/파일 이름 → 제목 · 가수), `findOnline`(LRCLIB `/get` → `/search` 점수), `norm`/`songKey`(**봇의 `norm()` 과 반드시 같아야 함** — 33개 까다로운 문자열로 교차 확인함), `loadOverrides`/`communityFor`(공용 목록), `sendFeedback`/`flushFeedback`(의견 보내기 · 오프라인 보관함).
 - 찾는 순서(`app.js loadLyrics`): 내가 고른 가사 → 파일 속 가사/.lrc → (자동 찾기 켜짐일 때) 공용 목록의 pick → 이전 자동 결과(avoid 에 든 번호면 버림) → 자동 검색(avoid 제외).
 - Windows 셸 `desktop/main.js`: `app://ullim/` 프로토콜(Range 지원)로 음악 파일 제공, IPC `http-get`(LRCLIB · 공용 목록 주소만), `http-post`(의견 메시지함 주소만, 4000바이트 이하), `open-external`(github.com · lrclib.net 만).
-- Android 셸 `android/src/kr/ullim/player/MainActivity.java`: `https://appassets.androidplatform.net/` 로 웹 제공, 브리지 `httpGet` · `httpPost` · `openUrl` 같은 허용 목록. **d8 이 오래돼 내부/익명 클래스 대신 static 중첩 클래스 + 람다만** 사용.
+- Android 셸 `android/src/kr/ullim/player/MainActivity.java`: `https://appassets.androidplatform.net/` 로 웹 제공, 브리지 `httpGet` · `httpPost` · `openUrl` 같은 허용 목록. static 중첩 클래스 + 람다 위주 (1.4.0 부터 새 d8 이라 꼭 지켜야 하는 것은 아님).
 - 가사 봇 `.github/scripts/lyrics_feedback.py` + `.github/workflows/lyrics-feedback.yml` — 규칙은 `README.md` "가사" 절과 `lyrics/README.md`.
 
 ### 왜 ntfy.sh 인가
@@ -75,6 +77,43 @@ v1.0.2 ~ v1.3.1 도 같은 방법(임시 브랜치는 매번 부모 없는 커�
 - 첫 Publish 가 회색으로 멈추고 아무것도 안 되면: **Save draft** → 릴리스 목록의 초안 편집 페이지를 새로 열기 → Publish.
 - 확인: `gh api repos/omokdie/ullim/releases/tags/v<버전>` 의 assets[].digest(sha256) 가 빌드와 같은지. 그다음 RELEASING 4단계(update/latest.json).
 APK 서명 키는 세션 컨테이너에만 있으므로 사용자에게 보관용으로 전달함 — 다음 버전 APK 빌드 때 `android/keystore/` 에 다시 넣어야 함.
+
+### 1.4.0 — 안드로이드 17 · One UI 9 기능, 움직임 · 배터리
+**움직임 · 그리기 (`web/`, 두 플랫폼 공통)**
+- `motion.js`: 화면을 바꾸는 움직임은 모두 WAAPI 로 transform/opacity 만. 용수철(`springRun`)은 놓은 속도를 이어받음. 움직이는 동안 `html.moving`(재생 화면을 끄는 동안은 `sheeting`)
+  → 유리 굴절 끄기, 안드로이드에는 `platform.pace('fast'|'calm')` → `View.setRequestedFrameRate`(API 35+).
+- 가만히 있을 때의 일: 재생 표시(물결)는 끝없는 CSS 애니메이션 대신 0.4초 타이머, 비주얼라이저 · 물결 막대는 '화면 시계' 하나(30fps)에 모음, 긴 목록은 보이는 줄만 돌려씀(`fillRow`),
+  효과 카드는 바뀐 것만 고침. 안 보이면(폰 `hidden`, PC 는 `window-state` IPC — 최소화 · 가려짐 · 잠금) 그리기를 모두 쉼.
+- 재기: `/test` 밖의 임시 스크립트(소프트웨어로 그리는 크롬이라 절댓값은 실제 기기와 다름). 폰 재생 화면 22.0% → 15.7%, 긴 목록 굴리기 7.48 → 3.57 CPU초 · 늦은 프레임 9 → 0.
+  PC 앱: 보일 때 80% → 21%, 다른 창을 쓸 때 74% → 14%, 최소화 75% → 4%.
+
+**안드로이드 (`android/src/kr/ullim/player/`)** — targetSdk 37, AndroidX 없음. 새 판의 API 는 `V30 … V37` 묶음 안에만 (옛 판에서는 그 클래스를 읽지 않음)
+- `Now`: 지금 곡 · 음장 · 위젯 색의 한 곳. JS `nowPlaying` / `widgets` 가 채우고 → `PlaybackService` · `Widgets` · `Tiles` · `Screen.onNow`. 그림 풀기는 `Now.IO` 스레드. 앱이 닫혀도 그릴 수 있게 SharedPreferences `now` + `files/now.webp`.
+- **`Now.direct()`** = 앱이 살아 있고 재생 알림(서비스)이 떠 있음 → 바깥 단추가 방송(`Cmd`)으로 바로. 아니면 `Cmd.open` = 앱을 열면서 `resume`.
+  멈춘 채 15분이면 서비스가 닫히고 그 뒤에는 시스템이 언제든 앱을 치울 수 있으므로 단추를 '앱 열기'로 바꿔 그림(`shutdown()` → `Widgets.push`).
+- `Widgets` + `HomeWidget`/`LockWidget`/`CoverWidget`(**클래스 이름을 바꾸면 사용자가 놓은 위젯이 사라짐**). 배치 고르기 `layoutFor(w,h)`, 진행 막대는 재생 중 · 화면이 켜졌을 때만 10초마다.
+  One UI 9 잠금 화면 위젯은 공개 문서가 없음: `xml/w_lock_oneui.xml`(메타 `samsung.appwidget.monotone.info`, 카테고리 0x2000)은 공개 저장소에서 갤럭시 S25 Edge(One UI 9.0)로 확인했다는 형식을 따름
+  (https://github.com/iron1050/repdayrise/pull/4) — **실제 갤럭시에서 아직 못 봄**. 커버 화면은 삼성 코드랩 형식(`com.samsung.android.appwidget.provider`, display=sub_screen).
+- `SleepLive`(수면 타이머): 36+ 실시간 정보(`android.requestPromotedOngoing` 을 직접 넣음 — `setRequestPromotedOngoing()` 은 **36.1 부터**라 One UI 8(36.0)에서 앱이 죽음), 37+ `Notification.MetricStyle`. 나우 바는 이 두 가지를 저절로 보여 줌(One UI 9).
+  36.0 에는 이름만 있고 띄우지 않는 휴대폰이 있음(`canPostPromotedNotifications()` = false, 가상 기기도) → 그때는 '꺼져 있음'이 아니라 보통 알림으로 봄(`SleepLive.promotes`).
+- `Screen`: 가장자리(인셋은 CSS 변수로 넘기고 WebView 에는 0 으로), 뒤로 가기(33 콜백 · 34 미리 보기), 작은 창, 켜는 화면, 주사율, 진동, 시스템 색, 출력 전환 창, 접힌 모양(androidx.window.extensions 를 이름으로 찾아 씀), 이어 하기(37).
+  고정 바로 가기(XML)는 CLEAR_TASK 라 소리가 끊겨 코드로 등록(dynamic). `configChanges` 를 모두 받아(`assetsPaths` = 배경 화면 색) 화면을 새로 만들지 않음.
+- 가상 기기(에뮬레이터)에서 진짜 APK 를 켜 보고 찾은 것 — 다시 손댈 때 조심:
+  - **처음 화면의 뒤로 가기는 늘 우리가 받을 것** (`Screen.backState`, 36+ 는 `SystemOnBackInvokedCallbacks.moveTaskToBackCallback` 이라 홈이 비치는 미리 보기도 나옴).
+    시스템에 맡기면 홈 화면의 아이콘으로 연 때만 앱을 뒤로 보내고, 위젯 · 알림 · 빠른 설정 · 설치 직후의 [열기] 로 연 앱은 끝내 버려 음악이 꺼진다.
+    그 콜백은 **한 번 받아 끝까지 쥐고 있을 것**(`homeCb`): 시스템은 약하게만 잡고 있어, 놓친 뒤 메모리 청소가 돌면 다음에 달라고 할 때 null 을 준다 → 등록하다 앱이 죽음 (안드로이드 16 · 17 모두).
+  - **`<layout>` 에 `minWidth` · `minHeight` 를 적지 말 것**: 떠 있는 작은 창의 최소 크기로도 쓰여 720×360dp 창이 화면 밖으로 넘침.
+  - 앨범 그림(data URL)을 만드는 사이에 재생 상태가 바뀌므로 `pushNowPlaying(true)` 는 **보내는 순간의 상태**를 실음 (옛 '멈춤'이 나중에 닿아 알림 · 위젯이 멈춤으로 보이고 깨움 잠금이 풀리던 것 — 1.3.2 에도 있었음).
+  - targetSdk 33+ 의 웹뷰는 `prefers-color-scheme` 을 **앱 테마의 isLightTheme** 로만 정함 → 앱 테마를 DayNight 로 두고, 휴대폰의 밝기는 `__ullimNight` 로 따로 알려 줌.
+  - 화면 밀도가 바뀌면(설정의 화면 크기 · 다른 디스플레이로 옮긴 창) 웹뷰가 폭을 옛 밀도로 잰 채 남음 → `Screen.nudge` · `refit` (1px 줄인 폭으로 정말 배치된 뒤에 되돌려야 다시 잼).
+    웹뷰가 새 밀도를 아는 때가 휴대폰 · 부하마다 달라, 너무 일찍 하면 소용이 없음 → 바로 한 번 + 6초 동안 다섯 번 확인.
+  - **앱이 뒤에 있을 때 화면 엔진이 미루는 일**: `canvas.toBlob`/`convertToBlob` 의 JPEG 는 '쉬는 시간'까지 1초 넘게 밀리고(WebP 는 바로), `img.decode()` 는 다시 보일 때까지 안 끝나는 웹뷰가 있음
+    → 뒤에서 곡이 바뀌면 잠금 화면 · 위젯이 새 제목 + 옛 그림 · 옛 색이었음. 지금은 곡이 끝나기 20초 전에 다음 곡 그림 · 색을 만들어 두고(`readyNext`), 뒤에서는 WebP 로, 색은 `onload` 로.
+  - 곡이 바뀔 때 JS 는 제목을 `wait: true` 로 먼저, 그림 · 색을 뒤이어 보냄 → `Now.take` 가 0.4초까지 모아 알림 · 위젯을 **한 번만** 그림 (전에는 멈춤 → 제목 → 그림 → 색으로 네 번).
+    곡이 끝까지 가서 나는 `pause` 는 무시함(곧 `ended` 가 다음 곡으로) — 단추 · 알림이 '멈춤'으로 깜빡이지 않게.
+  - **작은 판(36.1 · 37.1 · 37.2)에도 새 함수가 들어온다.** `SDK_INT >= 36` 은 36.0 도 참이므로 그 함수가 언제 생겼는지 볼 것. `build/android_lint.sh`(가상 기기 시험의 lint 작업)가 API 24 ~ 37 전체를 검사함.
+    37.2(안드로이드 17 QPR2)의 새 작은 창 메뉴(재생 단추를 크게)는 빌드가 37.0 이라 이름으로 찾아 부름(`Screen.V37.actions`).
+- 하지 않은 것: AppFunctions(제미나이가 앱 기능을 부르는 것) — 구글 플레이 배포가 있어야 함. 삼성 전용 흐림 효과 — 공개되지 않음.
 
 ### 1.3.2 — 백그라운드 끊김 · 재생 안정성 · Actions 빌드
 - **원인**: 안드로이드 WebView 의 `latencyHint:'playback'` 은 약 21ms(1024 샘플) 버퍼(크롬 `GetHighLatencyBufferSize` — 20ms 를 2의 거듭제곱으로 올림, 80ms 는 ChromeOS 만).

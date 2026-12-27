@@ -20,7 +20,8 @@
 서명 키는 GitHub 에 올리지 않는다. Actions 는 **서명 안 한** APK 와 설치 파일을 **초안**(draft) 릴리스에 붙이고,
 서명은 키가 있는 곳에서 해 브랜치로 올린다.
 
-1. 버전을 올린 커밋을 `build/<버전>` 브랜치로 push → **설치 파일 빌드** (`.github/workflows/build.yml`, 약 6분)
+0. (선택) 릴리스 전에 안드로이드 쪽만 시험하려면 `test/<이름>` 브랜치로 push → **안드로이드 가상 기기 시험**(아래 '가상 기기')만 돈다. 초안 릴리스는 안 건드림.
+1. 버전을 올린 커밋을 `build/<버전>` 브랜치로 push → **설치 파일 빌드** (`.github/workflows/build.yml`, 약 6분) + 가상 기기 시험
    - `v<버전>` 초안 릴리스(대상 = 그 커밋)에 `Ullim-<버전>-unsigned.apk` · `Ullim-Setup-<버전>.exe` · `ffmpeg-n7.1.1-source.tar.xz`(지난 릴리스의 것)
    - 설치 프로그램은 wine 으로 '지난 버전 위에 /S 덮어 설치 → 제거'까지 시험(`test/wine_installer_test.sh`). nsProcess 유니코드판은 지난 설치 파일에서 꺼냄
      (위키의 nsProcess.zip 1.7 은 ANSI 판뿐 — `build/pick_nsis_plugins.py`)
@@ -55,7 +56,8 @@ rm -f dist/*.idsig
 필요한 도구 (작업 환경의 `/home/claude/dl/` 아래, 경로는 각 스크립트 맨 위에서 바꿀 수 있음)
 - Electron 45.2.1 `electron-v45.2.1-win32-x64.zip`
 - NSIS 3 (리눅스용 makensis) + WinShell · nsProcess 플러그인
-- Android SDK `platforms/android-33/android.jar`, build-tools 34 (`aapt2`, `d8.jar`, `zipalign`, `apksigner.jar`), JDK 17+
+- Android SDK `platforms/android-37*/android.jar`(1.4.0 부터 targetSdk 37), build-tools 36 이상 (`aapt2`, `d8.jar`, `zipalign`, `apksigner.jar`), JDK 17+
+  — `build/build_android.sh` 가 `$ANDROID_HOME` 에서 가장 새것을 고름 (`BT=` · `JAR=` 로 지정 가능). Actions 는 `build/ci_android_sdk.sh` 가 받아 둠
 - (설치 프로그램 시험) wine 11 wow64 `/home/claude/dl/x/wine/wine-11.0-amd64-wow64` — 32비트 i386 라이브러리 없이 32비트 NSIS 를 돌림
 
 ### APK 서명 키
@@ -96,10 +98,23 @@ xvfb-run -a node test/electron_playlist_test.js <electron> build/desktop-app /tm
 xvfb-run -a node test/electron_update_test.js <electron> build/desktop-app     # 자동 업데이트 (가짜 GitHub · 받기 · 거절 · 닫을 때 /S · 다시 시작 /RELAUNCH)
 xvfb-run -a node test/electron_theme_test.js <electron> build/desktop-app      # 테마에 맞춰 창 아이콘(흰/검은 바탕) · 창 바탕색
 xvfb-run -a node test/electron_codec_test.js <electron> build/desktop-app      # 코덱 엔진을 app:// 로 (먼저 /tmp/codec 에 a.dsf · a.wv · a_alac.m4a)
+xvfb-run -a node test/electron_window_test.js <electron> build/desktop-app     # (1.4.0) 가려짐 · 최소화면 그리기 쉼 · 미니 창 · 작업 표시줄 · Windows 강조 색
+python3 test/ui_motion_test.py                 # (1.4.0) 재생 화면 끌기 · 뒤로 가기 미리 보기 · 물결 막대 · 위젯 색 · 기기별 설정 · 이어 하기 (가짜 안드로이드 · PC)
 bash test/wine_installer_test.sh dist/Ullim-Setup-<이전>.exe dist/Ullim-Setup-<새>.exe   # 설치 프로그램: 덮어 설치(업데이트) · 빠진 부품 지움 · 크기 기록 · 제거 (wine)
 xvfb-run -a <electron> --no-sandbox test/mem_driver.js build/desktop-app /tmp/memlib   # (선택) 장면별 메모리 — 개발자 도구 없이 · --gc · --dump
 xvfb-run -a <electron> --no-sandbox test/cpu_probe.js build/desktop-app phone          # (선택) 재생 중 CPU (발열 비교)
 ```
+
+### 가상 기기 (1.4.0 부터 — 진짜 APK 를 안드로이드 17 · 14 에 깔아 봄)
+
+`build/**` · `test/**` 브랜치에 push 하면 `.github/workflows/android-test.yml` 이 GitHub 의 에뮬레이터(KVM)에서 `test/android_device.mjs` 를 돌린다:
+처음 켜기 · 재생 · 백그라운드(안드로이드 17 의 소리 규칙을 켠 채) · 잠금 화면 · 수면 타이머 실시간 정보 · 빠른 설정 · 위젯(앱을 죽인 뒤 다시 누르기까지) ·
+떠 있는 창 · 뒤로 가기 미리 보기 · 밝기/돌리기/펼치기/글자 크기/배경 색 바꾸기 · 자판 · 지난 버전과 CPU 견주기.
+- 화면(WebView)은 개발자 도구 연결로, 시스템 쪽은 adb 로 본다. 일부만 돌리려면 `test/android_parts` 에 `widget,pip` 처럼 적어 push (다 보고 나면 지울 것).
+- 그림은 실행의 Artifacts(`android-<API>`)와 로그에 모두 남는다. Artifacts 저장소가 막힌 작업 환경에서는 로그에서 꺼냄:
+  `gh api repos/omokdie/ullim/actions/jobs/<id>/logs > /tmp/j.log && python3 test/android_shots.py /tmp/j.log /tmp/shots`
+- 같은 실행의 lint 작업(`build/android_lint.sh`)이 **안드로이드 7 ~ 17 가운데 그 판에 없는 함수를 부르는 곳**을 찾는다 (1.4.0 을 만들 때 안드로이드 16.0 에서만 죽는 것을 이렇게 놓칠 뻔함).
+- 갤럭시(One UI)는 공개된 가상 기기가 없어 **One UI 9 잠금 화면 위젯 · 플립 커버 화면 위젯 · 나우 바 모양은 실제 갤럭시에서 봐야 함**.
 
 ## 릴리스
 
@@ -117,7 +132,7 @@ xvfb-run -a <electron> --no-sandbox test/cpu_probe.js build/desktop-app phone   
    설치된 앱(1.1.0+)이 시작 12초 뒤 · 6시간마다 이 파일을 읽어 새 버전을 받아요. 릴리스 파일 이름은 반드시
    `v<버전>/Ullim-Setup-<버전>.exe`, `v<버전>/Ullim-<버전>.apk` (앱이 이 모양의 주소만 받음). 올린 파일을 바꾸면 이 파일도 다시 만들어야 해요(SHA-256).
    APK 는 `--version-code` 를 올리고 **같은 키**로 서명해야 설치돼요. 안드로이드 앱은 알림만 하고 사용자가 브라우저로 받아 설치해요.
-   **안드로이드 권한을 함부로 늘리지 마세요**(1.2.3 에서 일반 권한 `ACCESS_NETWORK_STATE` 하나만 추가 — 와이파이/모바일 데이터 구분) — 특히 `REQUEST_INSTALL_PACKAGES`(앱이 다른 APK 설치)를 넣었던 1.1.0 은 Play 프로텍트가
+   **안드로이드 권한을 함부로 늘리지 마세요**(1.2.3 에서 일반 권한 `ACCESS_NETWORK_STATE`, 1.4.0 에서 `POST_PROMOTED_NOTIFICATIONS`(실시간 정보 알림) 하나씩만 추가) — 특히 `REQUEST_INSTALL_PACKAGES`(앱이 다른 APK 설치)를 넣었던 1.1.0 은 Play 프로텍트가
    '유해한 앱'으로 막았어요. 새 권한이 필요하면 빌드 뒤 `aapt2 dump permissions dist/Ullim-<버전>.apk` 를 이전 버전과 비교해 보세요.
 
 APK 서명 키(`android/keystore/`)는 저장소에 없으니, 새 작업 환경에서 APK 를 빌드할 때는 보관해 둔 키 파일 두 개를 그 폴더에 다시 넣어야 합니다.
