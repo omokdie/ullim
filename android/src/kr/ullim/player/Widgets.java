@@ -1,5 +1,6 @@
 package kr.ullim.player;
 
+import android.annotation.TargetApi;
 import android.app.PendingIntent;
 import android.appwidget.AppWidgetManager;
 import android.appwidget.AppWidgetProviderInfo;
@@ -118,6 +119,7 @@ final class Widgets {
         if (w0 != w1 || h0 != h1) out.add(new float[]{w1, h0});
         return out;
     }
+    @TargetApi(31)
     static final class V31 {
         static void sizes(Bundle o, List<float[]> out) {
             ArrayList<SizeF> l = o.getParcelableArrayList(AppWidgetManager.OPTION_APPWIDGET_SIZES);
@@ -328,6 +330,7 @@ final class Widgets {
     static void preview(Context c) {
         if (Build.VERSION.SDK_INT >= 35 && Now.hasTrack) V35.preview(c);
     }
+    @TargetApi(35)
     static final class V35 {
         static void preview(Context c) {
             try {

@@ -1,5 +1,6 @@
 package kr.ullim.player;
 
+import android.annotation.TargetApi;
 import android.app.StatusBarManager;
 import android.content.ComponentName;
 import android.content.Context;
@@ -65,6 +66,7 @@ abstract class Tiles extends TileService {
         if (Build.VERSION.SDK_INT < 33) return false;
         return V33.add(a, "fx".equals(which));
     }
+    @TargetApi(33)
     static final class V33 {
         static boolean add(MainActivity a, boolean fx) {
             try {

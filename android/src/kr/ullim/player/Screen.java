@@ -1,5 +1,6 @@
 package kr.ullim.player;
 
+import android.annotation.TargetApi;
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
@@ -66,7 +67,7 @@ final class Screen {
     // 뒤로 가기
     Object backCb;                             // 걸어 둔 콜백 (안드로이드 13+)
     boolean backWanted;                        // 앱 안에서 뒤로 갈 곳이 있음
-    private boolean backHome;                  // 걸어 둔 콜백이 '홈으로 보내기'(36+)인지
+    private Object homeCb;                     // 시스템의 '홈으로 보내기'(36+)
     // 떠 있는 작은 창
     boolean pipAuto, inPip;
     // 이어 듣기 (안드로이드 17)
@@ -75,6 +76,7 @@ final class Screen {
     // 지금 화면 설정 (바뀌면 onConfig)
     private int dpi;
     private boolean night;
+    private View nudged;                       // 폭을 다시 재게 하는 중인 웹뷰
 
     Screen(MainActivity activity) {
         a = activity;
@@ -131,21 +133,26 @@ final class Screen {
         if (c.densityDpi != dpi) {
             dpi = c.densityDpi;
             root.requestApplyInsets();
-            a.main.postDelayed(() -> refit(5), 120);
-            a.main.postDelayed(() -> refit(3), 900);
+            for (int t : new int[]{120, 900, 2600}) a.main.postDelayed(() -> refit(4), t);
         }
     }
     /** 화면 밀도가 바뀌면(설정의 화면 크기 · 다른 디스플레이로 옮긴 창 · 접었다 펴기) 웹뷰가 폭을 옛 밀도로 잰 채 남아 오른쪽 · 아래가 잘리거나 빔.
         크기를 1px 줄였다 되돌리면 다시 재므로, 맞을 때까지 몇 번만 */
     private void refit(final int left) {
-        if (a.web == null) return;
-        final int want = Math.round(a.web.getWidth() / a.getResources().getDisplayMetrics().density);
+        if (a.web == null || left <= 0 || nudged == a.web) return;
         a.web.evaluateJavascript("innerWidth", v -> {
-            int got;
-            try { got = Math.round(Float.parseFloat(v)); } catch (Exception e) { return; }
-            if (a.web == null || left <= 0 || Math.abs(got - want) <= 1) return;
+            if (a.web == null || nudged == a.web) return;
+            final float want = a.web.getWidth() / a.getResources().getDisplayMetrics().density;
+            try { if (Math.abs(Float.parseFloat(v) - want) < 1.5f) return; } catch (Exception e) { return; }
+            final View w = nudged = a.web;
+            w.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+                @Override public void onLayoutChange(View x, int l, int t, int r, int b, int l0, int t0, int r0, int b0) {
+                    if (r - l == r0 - l0) return;        // 줄인 폭으로 정말 배치된 뒤에 되돌림 (한 장면 안에서 되돌리면 바뀐 것이 없는 셈)
+                    w.removeOnLayoutChangeListener(this);
+                    a.main.postDelayed(() -> { nudged = null; side(0); a.main.postDelayed(() -> refit(left - 1), 200); }, 50);
+                }
+            });
             side(1);
-            a.main.postDelayed(() -> { side(0); a.main.postDelayed(() -> refit(left - 1), 120); }, 50);
         });
     }
     private void side(int px) {
@@ -160,10 +167,11 @@ final class Screen {
     void backState(boolean can) {
         backWanted = can;
         if (Build.VERSION.SDK_INT < 33) return;          // 그 전 판은 onBackPressed
-        final boolean home = !can && Build.VERSION.SDK_INT >= 36;
-        if (backCb != null) { if (home == backHome) return; V33.unregister(a, backCb); }
-        backHome = home;
-        backCb = home ? V36.home(a) : Build.VERSION.SDK_INT >= 34 ? V34.back(this) : V33.back(this);
+        // 한 번 받아 계속 쥐고 있어야 함: 시스템은 약하게만 잡고 있어, 놓친 뒤 다시 달라고 하면 null 을 줌
+        if (Build.VERSION.SDK_INT >= 36 && homeCb == null) homeCb = V36.home(a);
+        final boolean home = !can && homeCb != null;
+        if (backCb != null) { if (home == (backCb == homeCb)) return; V33.unregister(a, backCb); }
+        backCb = home ? homeCb : Build.VERSION.SDK_INT >= 34 ? V34.back(this) : V33.back(this);
         V33.register(a, backCb);
     }
     /** 앱 안에서 뒤로 — 갈 곳이 없으면 앱을 뒤로 보냄 (소리는 이어짐) */
@@ -272,6 +280,7 @@ final class Screen {
     static Intent eyeDropper() { return new Intent("android.intent.action.OPEN_EYE_DROPPER"); }      // 안드로이드 17 의 시스템 스포이트
 
     /* ================================================================ 판별 묶음 */
+    @TargetApi(25)
     static final class V25 {
         /** 앱 아이콘을 길게 누르면 나오는 메뉴. (고정 메뉴(XML)는 누를 때 시스템이 앱을 새로 시작시켜 소리가 끊기므로 코드로 등록) */
         static void shortcuts(MainActivity a) {
@@ -291,6 +300,7 @@ final class Screen {
         }
     }
 
+    @TargetApi(26)
     static final class V26 {
         static final Rational RATIO = new Rational(2, 1);
         static PictureInPictureParams params(Screen s) {
@@ -320,6 +330,7 @@ final class Screen {
         }
     }
 
+    @TargetApi(30)
     static final class V30 {
         static void edge(final Screen s, Window w) {
             w.setDecorFitsSystemWindows(false);
@@ -354,6 +365,7 @@ final class Screen {
         }
     }
 
+    @TargetApi(31)
     static final class V31 {
         /** 켜는 화면: 앱이 다 그려질 때까지(길어도 1.5초) 두었다가 부드럽게 걷힘 → 빈 화면이 번쩍이지 않음 */
         static void splash(final Screen s) {
@@ -382,6 +394,7 @@ final class Screen {
         }
     }
 
+    @TargetApi(33)
     static final class V33 {
         static Object back(final Screen s) { return (OnBackInvokedCallback) s::back; }
         static void register(Activity a, Object cb) { a.getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, (OnBackInvokedCallback) cb); }
@@ -389,6 +402,7 @@ final class Screen {
         static void pip(PictureInPictureParams.Builder b) { b.setTitle(Now.hasTrack ? Now.title : "울림"); if (!Now.artist.isEmpty()) b.setSubtitle(Now.artist); }
     }
 
+    @TargetApi(34)
     static final class V34 {
         /** 뒤로 가기 미리 보기: 손가락을 따라 맨 위의 것이 물러남 (web/js/app.js __ullimBackStart …) */
         static Object back(final Screen s) {
@@ -409,15 +423,18 @@ final class Screen {
         }
     }
 
+    @TargetApi(35)
     static final class V35 {
         static void pace(View v, boolean fast) { v.setRequestedFrameRate(fast ? View.REQUESTED_FRAME_RATE_CATEGORY_HIGH : View.REQUESTED_FRAME_RATE_CATEGORY_NO_PREFERENCE); }
     }
 
+    @TargetApi(36)
     static final class V36 {
         static Object home(Activity a) { return SystemOnBackInvokedCallbacks.moveTaskToBackCallback(a); }
     }
 
     /** 안드로이드 17: 다른 기기에서 이어 하기 (Continue On) */
+    @TargetApi(37)
     static final class V37 {
         static final String K = "handoff";
         static boolean last;

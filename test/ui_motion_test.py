@@ -162,6 +162,8 @@ def pip_and_sleep(b):
     sleeps = lambda: ev("__bridge.filter(x => x[0] === 'sleep').map(x => x[1])")
     ev("__ullimCommand('sleepAdd', '15')"); time.sleep(.2); s = sleeps()[-1]
     check('sleep_add', s.get('at') and 14 * 60000 < s['at'] - time.time() * 1000 < 16 * 60000, s)
+    box = ev("(() => { const a = document.querySelector('.pbar').getBoundingClientRect(), b = document.getElementById('sleepBadge').getBoundingClientRect(), t = document.getElementById('sub').getBoundingClientRect(); return [b.width, b.top - a.top, a.bottom - b.bottom, b.left - t.right]; })()")
+    check('sleep_label_inside_mini_player', box[0] > 20 and box[1] > 0 and box[2] > 0 and box[3] >= 0, box)
     ev("__ullimCommand('sleepAdd', '15')"); time.sleep(.2); s = sleeps()[-1]
     check('sleep_add_more', 29 * 60000 < s['at'] - time.time() * 1000 < 31 * 60000, s)
     ev("__ullimCommand('sleepOff')"); time.sleep(.2)

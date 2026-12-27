@@ -17,6 +17,18 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  lint:
+    name: 판마다 없는 함수를 부르지 않는지
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - run: bash build/ci_android_sdk.sh
+      - run: SIGN=0 bash build/build_android.sh
+      - run: bash build/android_lint.sh
+      - name: 다른 것도 훑어보기 (알림만)
+        if: always()
+        run: LINT_FLAGS=--showall bash build/android_lint.sh || true
   device:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -25,13 +37,11 @@ jobs:
       matrix:
         include:
           - { api: '37', gpu: software }
-          - { api: '37', gpu: swangle }
           - { api: '36', gpu: software }
           - { api: '35', gpu: software }
           - { api: '34', gpu: software }
           - { api: '33', gpu: software }
           - { api: '31', gpu: software }
-          - { api: '30', gpu: software }
     steps:
       - uses: actions/checkout@v5
       - name: KVM

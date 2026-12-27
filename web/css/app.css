@@ -430,7 +430,7 @@ html.sheeting .pl-art { transform-origin: 0 0; }      /* 미니 플레이어의 
 .pl-foot { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; flex: none; }
 .pl-foot #pOut { display: none; }                     /* PC 는 재생 막대에 */
 .pl-tabs { --on: color-mix(in srgb, var(--tint) 24%, transparent); position: relative; flex: 1; min-width: 0; display: flex; padding: 4px; border-radius: 23px; gap: 4px; background: color-mix(in srgb, var(--tint) 9%, var(--panel)); }
-.pl-tabs button { flex: 1; min-width: 0; height: 38px; border-radius: 19px; font-weight: 700; color: var(--muted); transition: background-color .2s, color .2s; }
+.pl-tabs button { flex: 1; min-width: 0; height: 38px; padding: 0 4px; border-radius: 19px; font-weight: 700; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: background-color .2s, color .2s; }
 .pl-tabs button[aria-selected="true"] { background: var(--on); color: var(--text); }
 .rb { width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; flex: none; color: var(--text); background: color-mix(in srgb, var(--tint) 13%, var(--panel)); transition: transform .3s var(--ease-spring), background-color .2s; }
 .rb:hover { background: color-mix(in srgb, var(--tint) 24%, var(--panel)); }
@@ -732,6 +732,8 @@ body.pl-open .side, body.pl-open .main { visibility: hidden; }
   .art { width: 46px; height: 46px; border-radius: 13px; }
   .title { font-size: 14px; }
   .sub { font-size: 12px; }
+  .meta { grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; }      /* 수면 타이머의 남은 시간은 가수 이름 옆에 (아래 줄로 내려가면 미니 플레이어 밖으로 나감) */
+  .title { grid-column: 1 / -1; }
   .ctrl { align-self: center; gap: 0; }
   .pbar .play { width: 42px; height: 42px; background: none; color: var(--text); margin: 0; }
   .pbar .play .i { width: 26px; height: 26px; }

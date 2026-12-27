@@ -3741,7 +3741,7 @@ const PIP = {
     $('pip').classList.toggle('sing', ok && idx >= 0);
     if (l1.textContent === a && l2.textContent === b) return;
     l1.textContent = a; l2.textContent = b;
-    if (uiOn()) { animate(l1, [{ opacity: 0, transform: 'translateY(45%)' }, { opacity: 1, transform: 'none' }], { duration: 300, easing: EASE.move }); animate(l2, [{ opacity: 0 }, { opacity: 1 }], { duration: 360, easing: 'linear' }); }
+    if (uiOn()) { animate(l1, [{ opacity: 0, transform: 'translateY(45%)' }, { opacity: 1, transform: 'none' }], { duration: 300, easing: EASE.move }); animate(l2, [{ opacity: 0 }, { opacity: .58 }], { duration: 360, easing: 'linear' }); }
   },
   render() {
     const t = list[P.index], img = $('pipImg'), v = t && peek(t.key), url = P.artUrl || (v && v.url) || '';

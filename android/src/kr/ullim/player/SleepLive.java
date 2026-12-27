@@ -1,5 +1,6 @@
 package kr.ullim.player;
 
+import android.annotation.TargetApi;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -110,12 +111,14 @@ final class SleepLive {
         } catch (Exception e) { return "on"; }
     }
 
+    @TargetApi(36)
     static final class V36 {
         static void promote(Notification.Builder b, long t) {
-            b.setRequestPromotedOngoing(true);
+            b.getExtras().putBoolean("android.requestPromotedOngoing", true);      // Builder.setRequestPromotedOngoing 과 같은 일 (그 함수는 36.1 부터라 36.0 에서는 죽음)
             if (t <= 0) b.setShortCriticalText("곡 끝");      // 상태 표시줄 알약: 남은 시간을 모르면 글자로
         }
     }
+    @TargetApi(37)
     static final class V37 {
         static void metrics(Notification.Builder b, long t, String when, boolean songEnd) {
             Notification.MetricStyle s = new Notification.MetricStyle();
