@@ -125,19 +125,31 @@ const sheet = (p, go) => p.ev(`new Promise(done => { const b = document.getEleme
 /** 재생 화면이 여닫히는 동안 휴대폰 화면에 정말 나온 장면 (gfxinfo — 화면을 옮기는 일은 합성기가 하므로 페이지의 장면 수로는 알 수 없음):
     누른 때부터 첫 장면(first) · 움직인 시간(ms) · 장면 수 · 가장 길었던 장면 사이(gap, 누른 때부터 첫 장면까지도 셈) · 다 온 모습이 나온 때(end) */
 const flow = async (p, go) => {
-  const [wall, up] = sh('date +%s%N; cat /proc/uptime').split('\n'), off = +up.split(' ')[0] * 1000 - wall / 1e6;
-  sh(`dumpsys gfxinfo ${PKG} reset`);
+  const off = bootAt(); sh(`dumpsys gfxinfo ${PKG} reset`);
   const [t0, t1] = await p.ev(`new Promise(done => { const b = document.getElementById('player'), t0 = Date.now(); __ullim.${go ? 'openPlayer' : 'closePlayer'}();
     let last = 0; const f = () => { const n = Date.now(); if (b.getAnimations().length) last = n; if (last ? n - last > 150 : n - t0 > 1500) done([t0, last || n]); else setTimeout(f, 8); }; setTimeout(f, 8); })`);
   await sleep(700);
+  const at = shown(off, t0, t1 + 900); at.splice(at.findIndex(v => v > t1) + 1 || at.length);      // 다 온 모습이 나온 장면까지
+  const g = at.map((v, i) => v - (i ? at[i - 1] : t0));
+  return { first: Math.round((at[0] || t1) - t0), ms: t1 - t0, frames: at.length, gap: Math.round(Math.max(0, ...g)), end: Math.round((at[at.length - 1] || t1) - t0) };
+};
+/** 휴대폰의 시계(Date.now)와 켜진 뒤의 시간 사이 (ms) */
+const bootAt = () => { const [wall, up] = sh('date +%s%N; cat /proc/uptime').split('\n'); return +up.split(' ')[0] * 1000 - wall / 1e6; };
+/** 휴대폰 화면에 정말 나온 장면들의 때 (t0 ~ t1, Date.now 기준) */
+const shown = (off, t0, t1) => {
   const at = [];
   for (const m of sh(`dumpsys gfxinfo ${PKG} framestats`).matchAll(/---PROFILEDATA---\s*\n([^\n]*)\n([\s\S]*?)---PROFILEDATA---/g)) {
     const k = m[1].split(',').indexOf('FrameCompleted');
-    for (const l of m[2].trim().split('\n')) { const v = +l.split(',')[k] / 1e6 - off; if (v >= t0 && v <= t1 + 900) at.push(v); }
+    for (const l of m[2].trim().split('\n')) { const v = +l.split(',')[k] / 1e6 - off; if (v >= t0 && v <= t1) at.push(v); }
   }
-  at.sort((a, b) => a - b); at.splice(at.findIndex(v => v > t1) + 1 || at.length);      // 다 온 모습이 나온 장면까지
-  const g = at.map((v, i) => v - (i ? at[i - 1] : t0));
-  return { first: Math.round((at[0] || t1) - t0), ms: t1 - t0, frames: at.length, gap: Math.round(Math.max(0, ...g)), end: Math.round((at[at.length - 1] || t1) - t0) };
+  return at.sort((a, b) => a - b);
+};
+/** 재생 화면을 연 채 곡을 바꾼 뒤 1.2초: 나온 장면 수 · 가장 길었던 장면 사이(ms). 그림 카드가 넘어가는 동안 멈칫하는지 */
+const songFlow = async (p, i) => {
+  const off = bootAt(); sh(`dumpsys gfxinfo ${PKG} reset`);
+  const t0 = await p.ev(`(() => { const t = Date.now(); void __ullim.playIndex(${i}); return t; })()`); await sleep(1900);
+  const at = shown(off, t0, t0 + 1200), g = [...at, t0 + 1200].map((v, k) => v - (k ? at[k - 1] : t0));
+  return { frames: at.length, gap: Math.round(Math.max(...g)) };
 };
 /** 앱 · 화면 엔진(렌더러)이 무너진 기록 */
 const crashes = () => {
@@ -380,11 +392,11 @@ const T = {
     const turns = result.info.turns = {};
     const same = async (name, turned) => {
       await sleep(2600); shot('70-' + name);
-      if (/landscape|unfolded|font/.test(name)) { await sleep(3500); shot(`70-${name}-late`); }
+      const [w, h] = last(sh('wm size'), /(\d+)x(\d+)/g), [dpi] = last(sh('wm density'), /: (\d+)/g), want = (turned ? h : w) * 160 / dpi;
+      if (/landscape|unfolded|font/.test(name)) { await sleep(3500); await until(async () => Math.abs(await c.p.ev('innerWidth') - want) <= 2, 15000, 500); await sleep(2500); shot(`70-${name}-late`); }      // 그래픽 카드 없는 가상 기기는 5초 넘게 걸리기도 함 → 다 바뀐 뒤에 찍기
       turns[name] = await seen(c.p).catch(() => null);
       const m = await c.p.ev("[window.__mark, __ullim.engine.deck.a.paused, innerWidth, innerHeight, document.documentElement.dataset.theme]").catch(e => [String(e)]);
       check('config_' + name, m[0] === 7 && m[1] === false, m);
-      const [w, h] = last(sh('wm size'), /(\d+)x(\d+)/g), [dpi] = last(sh('wm density'), /: (\d+)/g), want = (turned ? h : w) * 160 / dpi;
       check('fits_' + name, Math.abs(m[2] - want) <= 2, [m[2], +want.toFixed(1)]);      // 화면 배율이 바뀌어도 폭이 맞는지 (안 맞으면 오른쪽이 잘림)
       return m;
     };
@@ -429,6 +441,8 @@ const T = {
       const fl = { open: [], close: [] };
       for (let k = 0; k < 9; k++) for (const w of ['open', 'close']) { fl[w].push(await flow(p, w === 'open')); await sleep(400); }
       r.openFlow = mid(fl.open); r.closeFlow = mid(fl.close); console.log('  ', name, 'flow', JSON.stringify({ open: r.openFlow, close: r.closeFlow, all: fl }));
+      await p.ev('__ullim.openPlayer()'); await sleep(1500); const sf = []; for (let k = 1; k <= 9; k++) { sf.push(await songFlow(p, k % 4)); await sleep(900); }      // 곡마다 그림을 새로 줄여야 함 (최근 세 곡만 갖고 있음)
+      r.songFlow = mid(sf); console.log('  ', name, 'song', JSON.stringify({ ...r.songFlow, all: sf })); await p.ev('__ullim.closePlayer()'); await sleep(700);
       await home(); await seek(2); await sleep(3000); r.background = await load(15, true);
       await seek(-4); r.change = await load(15, true);
       sh('input keyevent KEYCODE_SLEEP'); await seek(2); await sleep(4000); r.screenOff = await load(15, true); await wake();
