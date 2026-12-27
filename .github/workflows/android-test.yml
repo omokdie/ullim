@@ -65,7 +65,7 @@ jobs:
         env:
           EMU_GPU: ${{ matrix.gpu }}
         run: |
-          export PATH="$ANDROID_HOME/platform-tools:$PATH" OUT=out PARTS="compare"
+          export PATH="$ANDROID_HOME/platform-tools:$PATH" OUT=out PARTS="why3"
           t() { bash test/android_songs.sh && node test/android_device.mjs new.apk old.apk; }
           c=0; t || c=$?
           if [ $c = 3 ]; then      # 가상 기기의 화면이 끊김 (앱과 상관없는 에뮬레이터 문제) → 새로 켜서 한 번 더

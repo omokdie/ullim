@@ -35,6 +35,7 @@ class Page {
       p.ws.onmessage = m => {
         const o = JSON.parse(m.data);
         if (o.id && p.wait.has(o.id)) { p.wait.get(o.id)(o); p.wait.delete(o.id); }
+        else if (p.hook && /^(Tracing|LayerTree)\./.test(o.method)) p.hook(o);
         else if (o.method === 'Runtime.exceptionThrown') p.errs.push((o.params.exceptionDetails.exception || {}).description || o.params.exceptionDetails.text);
       };
       await p.send('Runtime.enable');
@@ -123,7 +124,7 @@ const sheet = (p, go) => p.ev(`new Promise(done => { const b = document.getEleme
     done({ first: (m.find(v => v[1] !== m[0][1]) || m[0])[0], rest: m[k][0], frames: g.length, gap: Math.max(0, ...g) }); };
   requestAnimationFrame(f); __ullim.${go ? 'openPlayer' : 'closePlayer'}(); })`);
 /** 재생 화면이 여닫히는 동안 휴대폰 화면에 정말 나온 장면 (gfxinfo — 화면을 옮기는 일은 합성기가 하므로 페이지의 장면 수로는 알 수 없음):
-    누른 때부터 첫 장면(first) · 움직인 시간(ms) · 장면 수 · 가장 길었던 장면 사이(gap) · 1초에 몇 장(fps) */
+    누른 때부터 첫 장면(first) · 움직인 시간(ms) · 장면 수 · 가장 길었던 장면 사이(gap, 누른 때부터 첫 장면까지도 셈) · 다 온 모습이 나온 때(end) */
 const flow = async (p, go) => {
   const [wall, up] = sh('date +%s%N; cat /proc/uptime').split('\n'), off = +up.split(' ')[0] * 1000 - wall / 1e6;
   sh(`dumpsys gfxinfo ${PKG} reset`);
@@ -133,11 +134,11 @@ const flow = async (p, go) => {
   const at = [];
   for (const m of sh(`dumpsys gfxinfo ${PKG} framestats`).matchAll(/---PROFILEDATA---\s*\n([^\n]*)\n([\s\S]*?)---PROFILEDATA---/g)) {
     const k = m[1].split(',').indexOf('FrameCompleted');
-    for (const l of m[2].trim().split('\n')) { const v = +l.split(',')[k] / 1e6 - off; if (v >= t0 && v <= t1 + 150) at.push(v); }
+    for (const l of m[2].trim().split('\n')) { const v = +l.split(',')[k] / 1e6 - off; if (v >= t0 && v <= t1 + 900) at.push(v); }
   }
-  at.sort((a, b) => a - b);
-  const g = at.slice(1).map((v, i) => v - at[i]);
-  return { first: Math.round((at[0] || t1) - t0), ms: t1 - t0, frames: at.length, gap: Math.round(Math.max(0, ...g)), fps: +(at.length / (t1 - t0 + 150) * 1000).toFixed(1) };
+  at.sort((a, b) => a - b); at.splice(at.findIndex(v => v > t1) + 1 || at.length);      // 다 온 모습이 나온 장면까지
+  const g = at.map((v, i) => v - (i ? at[i - 1] : t0));
+  return { first: Math.round((at[0] || t1) - t0), ms: t1 - t0, frames: at.length, gap: Math.round(Math.max(0, ...g)), end: Math.round((at[at.length - 1] || t1) - t0) };
 };
 /** 앱 · 화면 엔진(렌더러)이 무너진 기록 */
 const crashes = () => {
@@ -407,6 +408,34 @@ const T = {
     for (const [k, v] of Object.entries(seen).sort((x, y) => y[1].n - x[1].n).slice(0, 14)) console.log(`   ${v.n}× [${v.name}] ${v.r.st}\n      ${v.r.key.slice(0, 26).join('\n      ')}\n      RT: ${v.r.rt.join(' < ')}`);
     console.log('   오래 바쁨:', JSON.stringify(slow.filter(x => x[2] >= 5).slice(0, 40)));
     sh('rm -f /data/anr/trace_*');
+  },
+  /** (잠깐) 닫기 시작할 때 무엇이 다시 그려지는지 */
+  async why3(c) {
+    const p = c.p; await launch(); await p.ev("__ullim.go('home')"); await p.ev('__ullim.playIndex(0)'); await sleep(3000);
+    const layers = new Map(); let ev = [], end = () => 0;
+    p.hook = o => { if (o.method === 'Tracing.dataCollected') ev.push(...o.params.value); else if (o.method === 'Tracing.tracingComplete') end(); else if (o.method === 'LayerTree.layerTreeDidChange') for (const l of o.params.layers || []) layers.set(String(l.layerId), l); };
+    await p.send('DOM.enable'); const lt = await p.send('LayerTree.enable'); if (lt.error) console.log('LayerTree', lt.error.message);
+    const name = async id => { const l = layers.get(id); if (!l) return id; const r = l.backendNodeId ? await p.send('DOM.describeNode', { backendNodeId: l.backendNodeId }) : null; const n = r && r.result && r.result.node; if (!n) return id + ' ' + l.width + 'x' + l.height; const a = n.attributes || [], at = {}; for (let i = 0; i < a.length; i += 2) at[a[i]] = a[i + 1]; return n.nodeName.toLowerCase() + (at.id ? '#' + at.id : '') + (at.class ? '.' + at.class.replace(/ /g, '.') : '') + ' ' + Math.round(l.width) + 'x' + Math.round(l.height); };
+    const rasters = async (lab, js, ms = 1500) => {
+      ev = []; const fin = new Promise(r => { end = r; });
+      const r = await p.send('Tracing.start', { categories: ['cc', 'gpu', 'devtools.timeline', 'disabled-by-default-devtools.timeline', 'blink.user_timing'].join(','), transferMode: 'ReportEvents' }); if (r.error) { console.log('trace', r.error.message); return; }
+      await sleep(400); await p.ev(`(() => { performance.mark('GO'); ${js} })()`); await sleep(ms); await p.send('Tracing.end'); await Promise.race([fin, sleep(20000)]);
+      const g = ev.find(e => e.name === 'GO'); if (!g) { console.log(lab, 'GO 없음', ev.length); return; }
+      const R = new Map(); for (const e of ev) if (e.name === 'RasterTask' && e.ph === 'X' && e.ts >= g.ts) { const id = String((e.args.tileData || {}).layerId); (R.get(id) || R.set(id, []).get(id)).push(Math.round((e.ts - g.ts) / 1000)); }
+      console.log(`  [${lab}]`); for (const [id, l] of R) console.log(`     ×${l.length} @${l.slice(0, 8).join(',')}  ${await name(id)}`);
+      const q = ev.filter(e => e.ph === 'X' && e.name === 'CommandBufferService:PutChanged' && e.ts + e.dur >= g.ts && e.dur > 8000).map(e => `${Math.round((e.ts - g.ts) / 1000)}+${Math.round(e.dur / 1000)} ${String((e.args || {}).handler).replace(/-0x.*/, '')}`); console.log('     GPU:', q.slice(0, 24).join(' | '));
+    };
+    const css = t => p.ev(`(() => { const w = window.__ws = window.__ws || new CSSStyleSheet(); if (!document.adoptedStyleSheets.includes(w)) document.adoptedStyleSheets = [...document.adoptedStyleSheets, w]; w.replaceSync(${JSON.stringify(t)}); })()`);
+    const seek = () => p.ev('(() => { __ullim.engine.deck.a.currentTime = 2; })()'), med = l => Object.fromEntries(Object.keys(l[0]).map(k => [k, l.map(x => x[k]).sort((a, b) => a - b)[l.length >> 1]]));
+    const VAR = { base: '', fill: '.pprog .fill { will-change: transform }', noviz: '#pViz { display: none !important }', nowave: '.player canvas { display: none !important }', base2: '', fillnow: '.pprog .fill { will-change: transform } .player canvas { display: none !important }' };
+    for (const [k, t] of Object.entries(VAR)) {
+      await css(t); await seek(); await sleep(800); const o = { open: [], close: [] };
+      for (let n = 0; n < 7; n++) for (const w of ['open', 'close']) { o[w].push(await flow(p, w === 'open')); await sleep(300); }
+      console.log('  ', k.padEnd(8), JSON.stringify({ open: med(o.open), close: med(o.close) }), 'close gaps', o.close.map(x => x.gap).join(','), 'open gaps', o.open.map(x => x.gap).join(','));
+    }
+    for (const k of ['base', 'fill']) { await css(VAR[k]); await seek(); await p.ev('__ullim.openPlayer()'); await sleep(2500); await rasters(k + ' 닫기', '__ullim.closePlayer();'); await sleep(800); await rasters(k + ' 열기', '__ullim.openPlayer();'); await sleep(1500);
+      await rasters(k + ' 다시 닫기', '__ullim.closePlayer();'); await sleep(500); await rasters(k + ' 홈에서 가만히 3초', '0;', 3000); }
+    p.hook = null; await p.send('LayerTree.disable'); await p.send('DOM.disable');
   },
   /** 자판이 올라오면 */
   async keyboard(c) {
