@@ -345,8 +345,15 @@ const T = {
     sh('cmd overlay enable com.android.internal.systemui.navbar.gestural'); await sleep(2500);
     await launch(); await c.p.ev("__ullim.closePlayer(); __ullim.go('home'); __ullim.showPlaylist(__ullim.pls[0])"); await sleep(900);
     const [w, h] = sh('wm size').match(/(\d+)x(\d+)/).slice(1).map(Number), y = Math.round(h * 0.45);
-    const swipe = async name => { sh(`input motionevent DOWN 2 ${y}`); for (const f of [0.03, 0.08, 0.15, 0.25, 0.35, 0.42]) sh(`input motionevent MOVE ${Math.round(w * f)} ${y}`); await sleep(500); shot(name); sh(`input motionevent UP ${Math.round(w * 0.42)} ${y}`); await sleep(1200); };
-    await swipe('60-back-preview');
+    // 누르고 0.25초 안에 움직이지 않으면 시스템이 뒤로 가기로 치지 않음 → 누르기와 밀기를 한 명령으로 (따로 보내면 느린 가상 기기에서 가끔 늦음), 그래도 못 받았으면 다시
+    const swipe = async (name, done) => {
+      for (let k = 1; k <= 3; k++) {
+        sh([`DOWN 2 ${y}`, ...[0.03, 0.08, 0.15, 0.25, 0.35, 0.42].map(f => `MOVE ${Math.round(w * f)} ${y}`)].map(e => 'input motionevent ' + e).join('; '));
+        await sleep(500); shot(name); sh(`input motionevent UP ${Math.round(w * 0.42)} ${y}`); await sleep(1200);
+        (result.info.backTries ??= {})[name] = k; if (await until(done, 3000)) break;
+      }
+    };
+    await swipe('60-back-preview', async () => await c.p.ev('__ullim.NAV.view') === 'home');
     check('back_gesture_in_app', await c.p.ev('__ullim.NAV.view') === 'home', await c.p.ev('__ullim.NAV.view'));
     // 토크백이 읽는 나무: 재생 화면이 덮고 있으면 그것만, 닫으면 다시 밑의 화면
     const reads = async want => { let t = []; for (let k = 0; k < 6 && !t.includes(want); k++) { if (k) await sleep(700); t = ui().filter(n => n.pkg === PKG).map(n => n.text || n.desc).filter(Boolean); } return t; };
@@ -364,7 +371,7 @@ const T = {
       await launch();
     };
     await out('back_key', async () => sh('input keyevent KEYCODE_BACK'));
-    await out('back_swipe', async () => swipe('61-back-home-preview'));
+    await out('back_swipe', async () => swipe('61-back-home-preview', async () => !front().includes(PKG)));
   },
   /** 밝기 · 돌리기 · 접기 펴기 · 글자 크기 · 시스템 색이 바뀌어도 앱이 새로 시작되지 않는지 */
   async config(c) {
