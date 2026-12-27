@@ -12,7 +12,7 @@ import { lens, setGlass, watchPower, isSaving, onSaving } from './glass.js';
 import { EASE, animate, moving, onPace, reduced, springRun } from './motion.js';
 import { tone, inkOn, mixHue, vivid } from './color.js';
 import { waveBar } from './wave.js';
-import { thumb, peek, setSource as setThumbSource, setTagSink, forgetPending, fallbackStyle, bigArt, setIdleHook } from './thumbs.js';
+import { thumb, peek, setSource as setThumbSource, setTagSink, forgetPending, fallbackStyle, bigArt, peekBig, setIdleHook } from './thumbs.js';
 import { autoSync, saveAnchors, applyAnchors } from './autosync.js';
 import { guessQuery, findOnline, searchList, fromRecord, cacheGet, cachePut, cacheDrop, toLyrics, decodeText, loadOverrides, communityFor, getById, sendFeedback, flushFeedback, REPO, LookupError, cacheShrink } from './lyrics.js';
 
@@ -262,7 +262,7 @@ function memHint() {
   }, wait);
 }
 engine.addEventListener('chain', () => { memHint(); renderOutput(); });
-const P = { index: -1, xf: null, errors: 0, sleepAt: 0, sleepTimer: 0, sleepFading: false, artUrl: null, artBlob: null, dragging: false, pDragging: false, lastSave: 0, lastReal: null, noted: null, seekAt: 0, selfPause: -1e9 };
+const P = { index: -1, xf: null, errors: 0, sleepAt: 0, sleepTimer: 0, sleepFading: false, artUrl: null, artBlob: null, dragging: false, pDragging: false, lastSave: 0, lastReal: null, noted: null, ready: 0, seekAt: 0, selfPause: -1e9 };
 const isPlaying = () => P.index >= 0 && !engine.deck.a.paused;
 /** 앱이 스스로 멈추거나 곡을 바꾼다는 표시 — 그 밖의 'pause' 는 바깥(다른 앱 · 시스템)이 멈춘 것으로 센다 */
 const selfPause = () => { P.selfPause = performance.now(); };
@@ -546,7 +546,8 @@ function onTime() {
   const a = engine.deck.a;
   if (!TICK.t && uiOn()) startClock();                                    // 화면이 꺼져 있으면(백그라운드 재생) 화면 일은 하지 않음 — 다시 보일 때 한 번에
   if (!P.noted && a.currentTime > 5 && list[P.index]) { P.noted = true; noteRecent(list[P.index]); }
-  if (!P.ready && a.currentTime > 5 && a.duration - a.currentTime < 20 + (S.crossfade || 0)) { P.ready = true; readyNext(); }
+  const ready = a.duration - a.currentTime < 20 + (S.crossfade || 0) ? 2 : PL.open && uiOn() ? 1 : 0;      // 재생 화면이 열려 있으면 일찍부터 (언제든 옆으로 넘길 수 있으므로), 곡이 끝나 갈 때 한 번 더 (그새 차례가 바뀌었으면)
+  if (P.ready < ready && a.currentTime > 5) { P.ready = ready; readyNext(); }
   if (S.crossfade > 0 && !P.xf && !a.paused && !P.sleepEnd && S.repeat !== 'one' && isFinite(a.duration) &&
       a.duration > S.crossfade * 2 + 3 && a.duration - a.currentTime <= S.crossfade + 0.3) startCrossfade();
   const now = Date.now();
@@ -705,6 +706,16 @@ function readyNext() {
   if (S.shuffle && (order.length !== list.length || order.indexOf(P.index) + 1 >= order.length)) return;      // 차례를 새로 섞을 때 — 여기서 미리 섞지는 않음
   const n = nextIndex(true), t = n != null && n !== P.index ? list[n] : null;
   if (t) getArt(t).then(v => v && vivid(t.key, v.url)).catch(() => 0);
+}
+/** 재생 화면이 열려 있는 동안 앞뒤 곡의 작은 그림을 꺼내 둠 → 곡을 연달아 넘겨도 새 그림 카드가 빈 채로 들어오지 않음 */
+let nearT = 0;
+function readyNear() {
+  if (!nearT) nearT = setTimeout(() => {
+    nearT = 0;
+    if (!PL.open || !uiOn() || P.index < 0) return;
+    const n = list.length, k = S.shuffle ? (order.length === n ? order.indexOf(P.index) : -1) : P.index;
+    if (k >= 0) for (const d of [-1, 3, 2, 1]) { const j = (k + d + n) % n, t = list[S.shuffle ? order[j] : j]; if (t) thumb(t.key); }      // 나중에 부탁한 것부터 만듦 → 바로 다음 곡이 먼저
+  }, 700);
 }
 /** 알림용: 이미 줄인 큰 그림(JPEG)을 그대로 data URL 로 (다시 풀지 않음) */
 function artDataUrl(blob) {
@@ -941,7 +952,7 @@ function onTrackChange() {
   loadArt(t);
   updateMediaSession();
   loadLyrics(list[P.index]);
-  P.noted = null; P.ready = false;
+  P.noted = null; P.ready = 0; readyNear();
   markPlaying();
   if (PL.open && PL.tab === 'queue') renderQueue();
 }
@@ -1181,26 +1192,24 @@ function navInd() {
   }
 }
 /* 화면이 바뀌는 움직임 — 나가는 화면은 그 자리에 잠깐 떠 있다가 사라지고, 새 화면이 들어온다. 위치 · 투명도만 바꾸므로 다시 그리지 않음.
-   폰: 옆으로 이어서 밀림 · 목록으로 들어가면 살짝 커지며. PC: 아래에서 살짝 떠오름 */
+   폰: 옆으로 이어서 밀림 · 목록으로 들어가면 살짝 커지며. PC: 제자리에서 흐려지고 아래에서 살짝 떠오름 */
 function leaving(from) {
   if (reduced() || !uiOn()) return { el: null };
-  const n = $(VIEWS[from]);
-  if (!narrow()) return { el: null };
-  const b = n.getBoundingClientRect();
+  const n = $(VIEWS[from]), b = n.getBoundingClientRect();
   return { el: n, top: b.top, left: b.left, w: b.width };
 }
 function enterView(v, kind, leave, at = 0) {
-  const n = $(VIEWS[v]), old = leave.el;
+  const n = $(VIEWS[v]), old = leave.el, pc = !narrow();
   if (reduced()) return;
-  if (!narrow()) { animate(n, [{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], { duration: 220, easing: EASE.out }); return; }
   if (old) {
     old.getAnimations().forEach(a => a.cancel());
     old.classList.add('leaving');
     Object.assign(old.style, { top: leave.top + 'px', left: leave.left - at + 'px', width: leave.w + 'px' });
-    const to = kind === 'in' ? 'scale(.97)' : kind === 'out' ? 'translateX(26%)' : kind ? `translateX(${-kind * 22}%)` : 'none';
-    animate(old, [{ opacity: at ? 1 - Math.min(.35, Math.abs(at) / innerWidth) : 1, transform: `translateX(${at}px)` }, { opacity: 0, transform: to }], { duration: kind === 'out' ? 200 : 170, easing: EASE.out, fill: 'forwards' })
+    const to = pc ? 'none' : kind === 'in' ? 'scale(.97)' : kind === 'out' ? 'translateX(26%)' : kind ? `translateX(${-kind * 22}%)` : 'none';
+    animate(old, [{ opacity: at ? 1 - Math.min(.35, Math.abs(at) / innerWidth) : 1, transform: `translateX(${at}px)` }, { opacity: 0, transform: to }], { duration: pc ? 130 : kind === 'out' ? 200 : 170, easing: EASE.out, fill: 'forwards' })
       .then(a => { old.classList.remove('leaving'); old.style.top = old.style.left = old.style.width = ''; if (a) a.cancel(); });
   }
+  if (pc) { animate(n, [{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], { duration: 220, easing: EASE.out }); return; }
   const start = kind === 'in' ? 'translateY(22px) scale(.985)' : kind === 'out' ? 'scale(.975)' : kind ? `translateX(${kind * 26}%)` : 'translateY(14px)';
   animate(n, [{ opacity: 0, transform: start }, { opacity: 1, offset: .55 }, { opacity: 1, transform: 'none' }], { duration: 340, easing: EASE.move });
 }
@@ -2364,7 +2373,7 @@ function playerPrep(tab) {
   setPlayerTab(tab !== undefined ? tab : narrow() && !pair() ? null : (PL.tab || 'queue'));
   renderPlayerArt(); updateTimeUI(true);
   setIcon($('btnExpand'), 'chevDown'); $('btnExpand').title = '재생 화면 닫기';
-  startViz(); backState(); pushPip();
+  startViz(); backState(); pushPip(); readyNear();
 }
 function openPlayer(tab) {
   if (!list.length && P.index < 0) { toast('재생할 곡이 없어요 — 먼저 음악을 추가해 주세요'); return; }
@@ -2396,13 +2405,14 @@ function closePlayer(v = 0) {
 function togglePlayer() { if (PL.open) closePlayer(); else openPlayer(); }
 function setPlayerTab(tab) {
   if ((!narrow() || pair()) && !tab) tab = 'queue';
-  const was = PL.tab, moved = PL.open && was !== tab && !SHEET.run && narrow() && !pair();
+  const was = PL.tab, moved = PL.open && was !== tab && !SHEET.run && narrow() && !pair(), out = moved && !was && uiOn() && !reduced() && artGhost();
   PL.tab = tab;
   plBox.dataset.tab = tab || '';
   document.querySelectorAll('[data-ptab]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.ptab === tab)));
   if (tab === 'queue') renderQueue();
   hostLyrics();
-  if (moved) {                                           // 그림 ↔ 목록 · 가사: 자리에서 살짝 떠오름
+  if (moved) {                                           // 그림 ↔ 목록 · 가사: 그림은 작아지며 사라지고, 새것은 자리에서 살짝 떠오름
+    if (out) animate(out, [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.92)' }], { duration: 130, easing: EASE.in, fill: 'forwards' }).then(() => out.remove());
     const n = tab ? $('pPanel') : plArt;
     animate(n, [{ opacity: 0, transform: tab ? 'translateY(16px)' : 'scale(.94)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: EASE.move });
   }
@@ -2411,7 +2421,7 @@ function setPlayerTab(tab) {
 /* ---------- 앨범 그림 ----------
    곡이 바뀌면 그림 카드가 옆으로 넘어가고, 큰 그림을 읽는 동안에는 작은 그림을 먼저 보여 준다 (큰 그림은 다 푼 뒤에 바꿔 끼움 → 넘기는 도중에 멈칫하지 않음) */
 function renderPlayerArt() {
-  const img = $('pArtImg'), t = list[P.index], small = t && peek(t.key), url = P.artUrl || (t && P.artKey !== t.key && small && small.url) || '';
+  const img = $('pArtImg'), t = list[P.index], known = t && P.artKey !== t.key && (peekBig(t.key) || peek(t.key)), url = P.artUrl || (known && known.url) || '';
   if ((img.dataset.u || '') === url) return;
   img.dataset.u = url; plArt.classList.toggle('noart', !url);
   if (!url) { img.hidden = true; img.removeAttribute('src'); return; }
@@ -2419,17 +2429,26 @@ function renderPlayerArt() {
   const im = new Image(); im.src = url;
   im.decode().catch(() => {}).then(() => { if (img.dataset.u === url) { img.src = url; img.hidden = false; } });
 }
-/** 그림 카드를 옆으로 넘김. dir: 1 = 다음 곡(왼쪽으로 나감), -1 = 이전 곡. dx: 손가락이 이미 밀어 둔 만큼 */
+/** 떠나는 그림: 지금 카드의 본을 떠서 그 자리에 겹쳐 둠 (움직임이 끝나면 부른 쪽이 지움) */
+function artGhost() {
+  const g = plArt.cloneNode(true);
+  g.removeAttribute('id'); g.querySelectorAll('[id]').forEach(n => n.removeAttribute('id'));
+  g.classList.add('ghost');
+  Object.assign(g.style, { left: plArt.offsetLeft + 'px', top: plArt.offsetTop + 'px', width: plArt.offsetWidth + 'px', transform: '' });
+  plArt.after(g);
+  return g;
+}
+/** 손가락을 따라 옆으로 밀린 그림 카드 (멀리 밀수록 살짝 기욺) */
+const artLean = (dx, tilt = dx) => `translateX(${dx}px) rotate(${(tilt / innerWidth * 3).toFixed(2)}deg)`;
+/** 그림 카드를 옆으로 넘김. dir: 1 = 다음 곡(왼쪽으로 나감), -1 = 이전 곡. dx: 손가락이 이미 밀어 둔 만큼.
+    휴대폰은 두 장이 붙어 있는 것처럼 같은 빠르기로 함께 지나감: 단추로 넘기면 천천히 출발하고, 손가락으로 튕기면 그 빠르기를 이어 감 */
 function artSwap(dir, dx = 0) {
   if (!PL.open || !uiOn() || reduced() || SHEET.run || !plArt.offsetWidth) return;
-  const old = plArt.cloneNode(true), w = plArt.offsetWidth, far = narrow() ? Math.max(w * 1.08, (innerWidth + w) / 2) : w * 0.34;
-  old.removeAttribute('id'); old.querySelectorAll('[id]').forEach(n => n.removeAttribute('id'));
-  old.classList.add('ghost');
-  Object.assign(old.style, { left: plArt.offsetLeft + 'px', top: plArt.offsetTop + 'px', width: w + 'px', transform: '' });
-  plArt.after(old);
-  const at = narrow() ? transform => ({ transform }) : (transform, opacity) => ({ transform, opacity });      // 휴대폰은 화면 밖까지 나가므로 투명도가 필요 없음: 값이 1 이어도 걸고 풀 때마다 카드를 통째로 다시 칠함
-  animate(old, [at(`translateX(${dx}px)`, 1), at(`translateX(${-dir * far}px)`, 0)], { duration: 320, easing: EASE.out, fill: 'forwards' }).then(() => old.remove());
-  animate(plArt, [at(`translateX(${dir * far + dx}px) scale(.94)`, 0), at('none', 1)], { duration: 420, easing: EASE.move });
+  const old = artGhost(), w = plArt.offsetWidth, phone = narrow(), far = phone ? Math.max(w * 1.08, (innerWidth + w) / 2) : w * 0.34;
+  const at = phone ? transform => ({ transform }) : (transform, opacity) => ({ transform, opacity });      // 휴대폰은 화면 밖까지 나가므로 투명도가 필요 없음: 값이 1 이어도 걸고 풀 때마다 카드를 통째로 다시 칠함
+  const go = phone && !dx ? { duration: 420, easing: EASE.move } : { duration: phone ? 360 : 320, easing: EASE.out };
+  animate(old, [at(artLean(dx), 1), at(artLean(-dir * far, dx), 0)], { ...go, fill: 'forwards' }).then(() => old.remove());
+  animate(plArt, [at(`translateX(${dir * far + dx}px) scale(.94)`, 0), at('none', 1)], phone ? go : { duration: 420, easing: EASE.move });
   animate(document.querySelector('.pl-meta'), [{ opacity: 0, transform: `translateX(${dir * 22}px)` }, { opacity: 1, transform: 'none' }], { duration: 360, easing: EASE.out });
 }
 /** 재생 화면 배경: 새 색의 층을 위에 겹쳐 서서히 (두 층의 투명도만 바뀜) */
@@ -2440,7 +2459,7 @@ function paintPlayerBg() {
   nxt.style.setProperty('--c', c || 'var(--accent)');
   nxt.style.zIndex = 1; cur.style.zIndex = 0; nxt.style.opacity = 1;
   const done = () => { if (nxt.__on) cur.style.opacity = 0; };
-  if (PL.open && uiOn()) animate(nxt, [{ opacity: 0 }, { opacity: 1 }], { duration: 650, easing: 'linear' }).then(done); else done();
+  if (PL.open && uiOn()) animate(nxt, [{ opacity: 0 }, { opacity: 1 }], { duration: 650, easing: 'steps(20)', calm: true }).then(done); else done();      // 온 화면을 겹쳐 칠하는 일이라 화면 갱신마다(60 ~ 120번) 말고 1초에 30번쯤만
 }
 /** 가사 칸은 하나: PC 가사 화면 ↔ 재생 화면의 가사 탭 사이를 옮겨 다닌다 */
 function hostLyrics() {
@@ -2560,7 +2579,7 @@ function skip(dir, dx = 0) {
     g.dx = dx;
     const past = Math.abs(dx) > innerWidth * 0.24;
     if (past !== !!g.past) { g.past = past; if (past) haptic('edge'); }
-    if (g.from === 'player') plArt.style.transform = `translateX(${dx}px) rotate(${(dx / innerWidth * 3).toFixed(2)}deg)`;
+    if (g.from === 'player') plArt.style.transform = artLean(dx);
     else { info.style.transform = `translateX(${dx * 0.7}px)`; info.style.opacity = String(1 - Math.min(.6, Math.abs(dx) / innerWidth)); }
   };
   const end = e => {
@@ -3659,9 +3678,11 @@ PAIR_MQ.addEventListener('change', onLayout);
    PC 왼쪽 메뉴의 스펙트럼 · 재생 화면 그림 위의 막대 · 폰의 물결 진행 막대를 시계 하나로 1초에 30장 그린다 (PC 창이 뒤에 있으면 15장).
    보이는 곳이 없거나 화면이 꺼졌거나 음악이 멈추면 완전히 멈추고, 배터리 절약 중이면 움직이지 않는다 — 시간 글자 · 가사 줄은 clockTick 이 맡음 */
 const fbuf = new Uint8Array(engine.analyser.frequencyBinCount);
+/** 재생 화면에 그림이 보이는 때 (폰은 다음 트랙 · 가사를 열면 그림 자리가 가려짐). 막대와 물결은 이때만 움직임: 가사를 읽는 동안은 물결을 잔잔하게 재워 배터리를 아낌 */
+const artOn = () => PL.open && !PIP.on && !(narrow() && !pair() && PL.tab);
 const VZ = [
   { c: $('viz'), on: () => !narrow() && !PL.open && !PIP.on },
-  { c: $('pViz'), on: () => PL.open && !PIP.on && !(narrow() && !pair() && PL.tab), ink: 'rgba(255, 255, 255, .95)' },      // 그림 아래쪽은 늘 어둡게 깔려 있음
+  { c: $('pViz'), on: () => artOn(), ink: 'rgba(255, 255, 255, .95)' },      // 그림 아래쪽은 늘 어둡게 깔려 있음
 ].map(v => ({ ...v, g: v.c.getContext('2d'), w: 0, h: 0, bars: new Float32Array(64), paths: null, dirty: true }));
 const vizOff = () => S.viz === false || isSaving();
 function sizeViz(v) {
@@ -3722,17 +3743,11 @@ function drawViz(v, idle) {
   g.clearRect(0, 0, v.w, v.h);
   if (!vizColor) vizColor = getComputedStyle(document.documentElement).getPropertyValue('--viz').trim() || '#fff';
   g.fillStyle = v.ink || vizColor;
-  // 밝기 네 단계로 묶어 네 번에 그림 (막대마다 따로 그리면 60번)
-  for (let lv = 0; lv < 4; lv++) {
-    let any = false;
-    for (let i = 0; i < n; i++) {
-      const x = v.bars[i];
-      if (Math.min(3, Math.floor(x * 4)) !== lv) continue;
-      if (!any) { g.beginPath(); any = true; }
-      const hgt = Math.max(2, x * v.h);
-      g.rect(i * (bw + gap), v.h - hgt, bw, hgt);
-    }
-    if (any) { g.globalAlpha = 0.34 + 0.17 * lv; g.fill(); }
+  // 막대마다 네모 하나씩 (밝기 네 단계). 여러 막대를 한 경로로 묶으면 부르는 수는 줄지만, 경로는 그래픽 장치가 따로 겹쳐 칠해야 해서 몇 배 비쌈 — 네모는 한 번에 몰아 그림
+  for (let i = 0; i < n; i++) {
+    const x = v.bars[i], hgt = Math.max(2, x * v.h);
+    g.globalAlpha = 0.34 + 0.17 * Math.min(3, Math.floor(x * 4));
+    g.fillRect(i * (bw + gap), v.h - hgt, bw, hgt);
   }
   g.globalAlpha = 1;
   return energy;
@@ -3755,7 +3770,7 @@ function vizFrame() {
   if (playing && !off) { engine.setTap(true); readSpectrum(); }
   let more = false;
   for (const v of vis) { const e = drawViz(v, !playing); if (playing || e > 0.05) more = true; else drawViz(v, true); }
-  if (wave && WAVE.draw(dt, playing && !off ? bassLevel() : -1)) more = true;
+  if (wave && WAVE.draw(dt, playing && !off && artOn() ? bassLevel() : -1)) more = true;
   if (!more) { stopViz(); return; }
   // 화면 주사율(60 · 90 · 120Hz)에 상관없이 1초에 30장: 28ms 쉬고 그다음 화면 갱신에서. PC 창이 뒤에 있으면 15장
   // (requestAnimationFrame 이 주는 시각은 이미 지난 화면 갱신의 시각일 수 있어 지금 시각으로 잰다)
