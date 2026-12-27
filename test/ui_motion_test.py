@@ -509,6 +509,55 @@ def listening(b):
     pg.context.close()
 
 
+def rushed(b):
+    """재빨리 오갈 때: 앞의 움직임이 끝나기 전에 시작한 움직임은 그때 보이던 모습에서 이어서 감 (밀려 보이거나, 튀거나, 번쩍이지 않음)"""
+    look = "const id = v => document.getElementById('view' + v[0].toUpperCase() + v.slice(1)), look = n => { const c = getComputedStyle(n), m = new DOMMatrix(c.transform); return [+c.opacity, m.m41, m.m42, m.a]; }, card = document.getElementById('pArt');"
+    held = "const hold = (n, t) => n.getAnimations().forEach(a => { a.pause(); a.currentTime = t; (window.__held = window.__held || []).push(a); });"      # 움직임을 시작한 지 t ms 된 때에 멈춰 둠
+    resume = "window.__held.splice(0).forEach(a => { if (a.playState === 'paused') a.play(); })"
+    near = lambda x, y, d=1.5: x and y and all(abs(i - j) <= (d if k in (1, 2) else .02) for k, (i, j) in enumerate(zip(x, y)))
+    for k, w, h in (('phone', 412, 915), ('pc', 1280, 800)):
+        pg, cdp = page(b, w, h, phone=k == 'phone')
+        ev = pg.evaluate
+        for a, z in (('home', 'fx'), ('set', 'eq'), ('home', 'list')):
+            ev(f"__ullim.go('{a}', {{ motion: false }})"); time.sleep(.3)
+            r = ev(f"""([a, z]) => {{ {look} {held} const A = id(a), Z = id(z), box = n => [n.offsetLeft, n.offsetTop, n.offsetWidth], rest = box(A);
+              const hop = v => {{ const was = [look(A), look(Z)]; __ullim.go(v); [A, Z].forEach(n => hold(n, 0)); const now = [look(A), look(Z)]; [A, Z].forEach(n => hold(n, 70)); return {{ was, now }}; }};
+              __ullim.go(z); [A, Z].forEach(n => hold(n, 70)); const back = hop(a), at = box(A), clean = !A.classList.contains('leaving') && !A.style.left && Z.classList.contains('leaving'), again = hop(z);
+              [A, Z].forEach(n => n.getAnimations().forEach(x => x.play())); return {{ rest, at, clean, back, again }}; }}""", [a, z])
+            check(f'{k}_{a}_{z}_back_in_place', r['rest'] == r['at'] and r['clean'], r)
+            for s in ('back', 'again'): check(f'{k}_{a}_{z}_{s}_goes_on', all(near(x, y) for x, y in zip(r[s]['was'], r[s]['now'])), r[s])
+            time.sleep(.45); r = ev(f"""([a, z]) => {{ {look} const A = id(a), Z = id(z); return [A.hidden, A.className.includes('leaving'), A.style.left, A.getAnimations().length, Z.hidden, Z.getAnimations().length, look(Z)]; }}""", [a, z])
+            check(f'{k}_{a}_{z}_ends_clean', r == [True, False, '', 0, False, 0, [1, 0, 0, 1]], r)
+        ev("__ullim.go('home', { motion: false }); __ullim.openPlayer()"); settle(pg); time.sleep(.5)
+        r = ev(f"""async () => {{ {look} {held} const next = i => {{ void __ullim.playIndex(i); }}, tick = () => new Promise(r => setTimeout(r, 0)), seen = async () => {{ for (let i = 0; i < 40 && !card.getAnimations().length; i++) await tick(); }};
+          next(2); await seen(); hold(card, 90); const was = look(card), n = document.querySelectorAll('.pl-art.ghost').length; next(0); for (let i = 0; i < 200 && document.querySelectorAll('.pl-art.ghost').length === n; i++) await tick();
+          const g = card.nextElementSibling; [g, card].forEach(x => hold(x, 0)); const out = look(g), into = look(card); [g, card].forEach(x => x.getAnimations().forEach(a => a.play())); return {{ was, out, into }}; }}""")
+        check(f'{k}_song_again_goes_on', abs(r['was'][1]) > 30 and near(r['was'], r['out']), r); check(f'{k}_song_again_next_beside', abs(r['into'][1] - r['out'][1]) > (380 if k == 'phone' else 80), r)
+        time.sleep(.6); check(f'{k}_song_again_clean', ev("[document.querySelectorAll('.pl-art.ghost').length, document.getElementById('pArt').getAnimations().length]") == [0, 0])
+        if k == 'phone':                                                                                                      # 손가락: 들어오던 카드 · 화면을 바로 잡을 수 있음
+            ev(f"async () => {{ {held} const card = document.getElementById('pArt'); void __ullim.playIndex(2); for (let i = 0; i < 40 && !card.getAnimations().length; i++) await new Promise(r => setTimeout(r, 0)); hold(card, 90); }}")
+            was = ev(f'(() => {{ {look} return look(card); }})()'); drag(cdp, 330, 330, 270, 332, hold=.08, up=False); now = ev(f'(() => {{ {look} return look(card); }})()')
+            check('card_caught_where_it_was', abs(was[1]) > 30 and abs(now[1] - (was[1] - 60)) < 3, [was, now])
+            cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []}); time.sleep(.9)
+            check('card_rests_after', ev(f'(() => {{ {look} return look(card); }})()') == [1, 0, 0, 1] and not ev("document.getElementById('pArt').style.transform"))
+            rest = "document.getElementById('pArt').style.transform"; ev('__ullim.closePlayer()'); at_rest = ev(rest); settle(pg)                 # 곡이 넘어가는 도중에 닫아도 그림은 미니 플레이어의 그림 자리로
+            for t, take in ((60, False), (440, True)):                                                                       # 열리는 도중의 옆으로 밀기: 처음엔 지나치고, 거의 다 열렸으면 바로 잡힘. 어느 쪽이든 열기는 제대로 끝남
+                ev(f"(() => {{ {held} window.__held = []; __ullim.openPlayer(); hold(document.getElementById('player'), {t}); hold(document.getElementById('pArt'), {t}); }})()"); time.sleep(.05); drag(cdp, 240, 340, 180, 342, hold=.08, up=False)
+                r = ev(f'(() => {{ {look} return [look(card)[1], document.documentElement.classList.contains("sheeting")]; }})()'); check(f'swipe_while_opening_{t}', abs(r[0] + 60) < 3 and not r[1] if take else r[1], r)
+                cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []}); ev(resume); settle(pg); time.sleep(.5)
+                check(f'opened_after_{t}', ev("[document.body.classList.contains('pl-open'), document.getElementById('player').getAnimations().length, document.getElementById('pArt').getAnimations().length, document.getElementById('pArt').style.transform]") == [True, 0, 0, ''])
+                if not take: ev('__ullim.closePlayer()'); settle(pg)
+            ev(f"async () => {{ {held} const card = document.getElementById('pArt'); void __ullim.playIndex(0); for (let i = 0; i < 40 && !card.getAnimations().length; i++) await new Promise(r => setTimeout(r, 0)); hold(card, 90); __ullim.closePlayer(); }}")
+            r = ev(rest); check('close_mid_slide_same_place', r == at_rest and 'scale' in r, [r, at_rest]); settle(pg); ev('__ullim.openPlayer()'); settle(pg); time.sleep(.3)
+            r = ev(f"""() => {{ {look} {held} __ullim.setPlayerTab(null); hold(card, 60); const was = look(card); __ullim.setPlayerTab('queue'); const g = document.querySelector('.pl-art.ghost'); hold(g, 0); const out = look(g); g.getAnimations().forEach(a => a.play()); return {{ was, out }}; }}""") if not ev("__ullim.setPlayerTab('queue')") else None
+            check('tab_again_goes_on', r and .05 < r['was'][0] < .95 and near(r['was'], r['out']), r); ev('__ullim.setPlayerTab(null)'); time.sleep(.4)
+            ev('__ullim.closePlayer()'); settle(pg); ev(f"(() => {{ {look} {held} __ullim.go('fx'); hold(id('fx'), 30); }})()")
+            drag(cdp, 300, 700, 260, 702, hold=.08, up=False); r = ev(f"(() => {{ {look} return [id('fx').getAnimations().length, look(id('fx'))]; }})()"); check('page_caught_at_once', r[0] == 0 and abs(r[1][1] + 20) < 2, r)
+            cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []}); time.sleep(.5)
+        check(f'{k}_rushed_no_errors', not pg.errs, pg.errs[:3])
+        pg.context.close()
+
+
 def quiet(b):
     """움직임 줄이기 설정 · 화면이 가려졌을 때 그림을 쉬는지"""
     pg, cdp = page(b, 412, 915, reduced=True)
@@ -525,7 +574,7 @@ def quiet(b):
     pg.context.close()
 
 
-PARTS = {f.__name__: f for f in (gestures, sheet_motion, back_preview, pip_and_sleep, remote, song_change, song_slide, next_art, position, covered, layouts, unfold, listening, quiet)}
+PARTS = {f.__name__: f for f in (gestures, sheet_motion, back_preview, pip_and_sleep, remote, song_change, song_slide, next_art, position, covered, layouts, unfold, listening, rushed, quiet)}
 if __name__ == '__main__':
     only = sys.argv[2:] or list(PARTS)
     with sync_playwright() as p:
