@@ -269,7 +269,7 @@ export function bigArt(key, pic) {
       if (img.w <= BIG && img.h <= BIG && img.type === 'image/jpeg' && pic.data.length < 160 * 1024) blob = new Blob([pic.data], { type: 'image/jpeg' });   // 이미 작은 JPEG
       else {
         const k = Math.min(1, BIG / Math.max(img.w, img.h)), w = Math.max(1, Math.round(img.w * k)), h = Math.max(1, Math.round(img.h * k));
-        const c = canvas('big', w, h), g = c.getContext('2d');
+        const c = canvas('big', w, h), g = c.getContext('2d', { willReadFrequently: true });      // JPEG 로 바꾸려고 되읽으므로 이것도 CPU 캔버스: GPU 캔버스면 되읽는 동안 그래픽 장치가 멈춰 곡을 넘기는 움직임이 끊김
         g.clearRect(0, 0, w, h);
         g.imageSmoothingQuality = 'high';
         g.drawImage(img.src, 0, 0, w, h);

@@ -21,7 +21,7 @@ const reduceMq = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced
 export function lensMap(w, h, radius, bezel) {
   const s = 0.5, W = Math.max(2, Math.round(w * s)), H = Math.max(2, Math.round(h * s));
   const c = document.createElement('canvas'); c.width = W; c.height = H;
-  const g = c.getContext('2d'), img = g.createImageData(W, H), d = img.data;
+  const g = c.getContext('2d', { willReadFrequently: true }), img = g.createImageData(W, H), d = img.data;      // 바로 되읽으므로 CPU 캔버스: GPU 에서 되읽기를 기다리면 접고 펼 때 · 돌릴 때 · 창 크기를 바꿀 때 화면이 멈칫함
   const R = Math.max(0, Math.min(radius, w / 2, h / 2)), hw = w / 2, hh = h / 2;
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
