@@ -1119,11 +1119,18 @@ async function fillMosaic(box, keys) {
   }
   if (box.isConnected && !box.querySelector('.mz')) putMosaic(box, urls);
 }
+/** 밑의 화면(홈 등) 바탕의 은은한 색. 재생 화면이 덮고 있으면 그림이 다 넘어간 뒤에 (안 보이는 온 화면을 움직이는 도중에 다시 칠하지 않게) */
+let ambT = 0;
+function homeAmbient(wait = 0) {
+  clearTimeout(ambT); ambT = 0;
+  if (wait || SHEET.run) ambT = setTimeout(homeAmbient, wait || 400);
+  else document.documentElement.style.setProperty('--amb', P.color || 'var(--accent)');
+}
 /** 재생 화면 · 배경 색: 지금 곡 그림의 대표 색 */
 function setAmbient(color) {
   if (P.color === (color || null) && P.colorSet) { paintPlayerBg(); return; }
   P.color = color || null; P.colorSet = true;
-  document.documentElement.style.setProperty('--amb', color || 'var(--accent)');
+  homeAmbient(PL.open && !PIP.on && uiOn() ? 1200 : 0);
   if (S.accent === 'album') applyAccent();
   applyTint(); paintPlayerBg(); pushWidgets(true);
 }
@@ -2406,7 +2413,7 @@ function setPlayerTab(tab) {
 function renderPlayerArt() {
   const img = $('pArtImg'), t = list[P.index], small = t && peek(t.key), url = P.artUrl || (t && P.artKey !== t.key && small && small.url) || '';
   if ((img.dataset.u || '') === url) return;
-  img.dataset.u = url;
+  img.dataset.u = url; plArt.classList.toggle('noart', !url);
   if (!url) { img.hidden = true; img.removeAttribute('src'); return; }
   if (img.hidden || !uiOn() || !PL.open) { img.src = url; img.hidden = false; return; }
   const im = new Image(); im.src = url;
@@ -2420,9 +2427,9 @@ function artSwap(dir, dx = 0) {
   old.classList.add('ghost');
   Object.assign(old.style, { left: plArt.offsetLeft + 'px', top: plArt.offsetTop + 'px', width: w + 'px', transform: '' });
   plArt.after(old);
-  const end = narrow() ? 1 : 0;
-  animate(old, [{ transform: `translateX(${dx}px)`, opacity: 1 }, { transform: `translateX(${-dir * far}px)`, opacity: end }], { duration: 320, easing: EASE.out, fill: 'forwards' }).then(() => old.remove());
-  animate(plArt, [{ transform: `translateX(${dir * far + dx}px) scale(.94)`, opacity: end }, { transform: 'none', opacity: 1 }], { duration: 420, easing: EASE.move });
+  const at = narrow() ? transform => ({ transform }) : (transform, opacity) => ({ transform, opacity });      // 휴대폰은 화면 밖까지 나가므로 투명도가 필요 없음: 값이 1 이어도 걸고 풀 때마다 카드를 통째로 다시 칠함
+  animate(old, [at(`translateX(${dx}px)`, 1), at(`translateX(${-dir * far}px)`, 0)], { duration: 320, easing: EASE.out, fill: 'forwards' }).then(() => old.remove());
+  animate(plArt, [at(`translateX(${dir * far + dx}px) scale(.94)`, 0), at('none', 1)], { duration: 420, easing: EASE.move });
   animate(document.querySelector('.pl-meta'), [{ opacity: 0, transform: `translateX(${dir * 22}px)` }, { opacity: 1, transform: 'none' }], { duration: 360, easing: EASE.out });
 }
 /** 재생 화면 배경: 새 색의 층을 위에 겹쳐 서서히 (두 층의 투명도만 바뀜) */
@@ -2574,7 +2581,7 @@ function skip(dir, dx = 0) {
       if (s.from === 'mini') animate(info, [{ opacity: 0, transform: `translateX(${dir * 60}px)` }, { opacity: 1, transform: 'none' }], { duration: 320, easing: EASE.move });
       return;
     }
-    animate(node, [{ transform: at, opacity: op }, { transform: 'none', opacity: 1 }], { duration: 340, easing: EASE.spring });
+    animate(node, +op === 1 ? [{ transform: at }, { transform: 'none' }] : [{ transform: at, opacity: op }, { transform: 'none', opacity: 1 }], { duration: 340, easing: EASE.spring });
   };
   for (const n of [$('pbar'), plBox]) { n.addEventListener('touchmove', move, { passive: true }); n.addEventListener('touchend', end, { passive: true }); n.addEventListener('touchcancel', end, { passive: true }); }
 })();

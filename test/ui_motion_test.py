@@ -27,7 +27,7 @@ def launch(p):
 
 def page(b, w, h, *, phone=True, scale=1, pre='', reduced=False):
     ctx = b.new_context(viewport={'width': w, 'height': h}, is_mobile=phone, has_touch=phone, device_scale_factor=scale, color_scheme='dark', bypass_csp=True, reduced_motion='reduce' if reduced else 'no-preference')
-    if phone: ctx.add_init_script(pre + '\n' + FAKE)
+    if phone or pre: ctx.add_init_script(pre + '\n' + (FAKE if phone else ''))
     pg = ctx.new_page(); pg.errs = []
     pg.on('pageerror', lambda e: pg.errs.append(str(e)))
     pg.on('console', lambda m: pg.errs.append(m.text) if m.type == 'error' and 'ERR_' not in m.text and 'Failed to load' not in m.text else None)
@@ -376,6 +376,68 @@ def layouts(b):
         pg.context.close()
 
 
+# 캔버스를 되읽을 때마다(PNG · JPEG 로 바꾸기, 점 읽기) 적기: [방법, 폭, 높이, CPU 캔버스인지]. GPU 캔버스를 되읽으면 그래픽 장치와 화면이 다 그릴 때까지 멈춤
+READS = """window.__reads = []; { const cpu = new WeakMap();
+  for (const C of [HTMLCanvasElement, OffscreenCanvas]) {
+    const get = C.prototype.getContext; C.prototype.getContext = function (t, a) { if (!cpu.has(this)) cpu.set(this, !!(a && a.willReadFrequently)); return get.call(this, t, a); };
+    for (const k of ['toDataURL', 'toBlob', 'convertToBlob']) { const f = C.prototype[k]; if (f) C.prototype[k] = function (...a) { __reads.push([k, this.width, this.height, cpu.get(this)]); return f.apply(this, a); }; } }
+  for (const C of [CanvasRenderingContext2D, OffscreenCanvasRenderingContext2D]) { const f = C.prototype.getImageData; C.prototype.getImageData = function (...a) { __reads.push(['getImageData', this.canvas.width, this.canvas.height, cpu.get(this.canvas)]); return f.apply(this, a); }; } }"""
+
+
+def reads_ok(pg, name, need=lambda r: True):
+    r = pg.evaluate('__reads.splice(0)'); check(name, need(r) and all(x[3] for x in r), r)
+
+
+LENS = lambda r: any(x[0] == 'toDataURL' for x in r)                              # 유리 지도를 만들었는지
+BIG = lambda r: any(x[0] == 'convertToBlob' and x[1] > 200 for x in r)            # 큰 앨범 그림(PNG 는 줄여서 JPEG 로)을 만들었는지
+
+
+def song_slide(b):
+    """재생 화면에서 곡을 넘길 때: 휴대폰은 그림 카드의 자리만 바꿈(투명도를 걸면 카드를 통째로 다시 칠함), 그림을 줄이며 GPU 에서 되읽지 않음, 가려진 홈의 색은 그림이 다 넘어간 뒤에"""
+    cards = """i => new Promise(done => { void __ullim.playIndex(i); setTimeout(() => { const g = document.querySelector('.pl-art.ghost'), n = [document.getElementById('pArt'), g].filter(Boolean);
+        done({ moving: n.map(x => x.getAnimations().length), fade: n.some(x => x.getAnimations().some(a => a.effect.getKeyframes().some(k => 'opacity' in k))) }); }, 90); })"""
+    amb, art = "document.documentElement.style.getPropertyValue('--amb')", "(() => { const n = document.getElementById('pArt'); return [n.classList.contains('noart'), getComputedStyle(n).backgroundColor, !document.getElementById('pArtImg').hidden]; })()"
+    pg, cdp = page(b, 412, 915, pre=READS)
+    ev = pg.evaluate
+    ev('__ullim.openPlayer()'); settle(pg); time.sleep(.5)
+    before, with_art = ev(amb), ev(art)
+    r = ev(cards, 0); check('slide_two_cards', r['moving'] == [1, 1], r); check('slide_phone_no_fade', not r['fade'], r)
+    pg.wait_for_function(f"__ullim.P.color && __ullim.P.color !== {json.dumps(before)}", timeout=3000)
+    check('slide_home_colour_waits', ev(amb) == before, [ev(amb), before]); time.sleep(.6)
+    check('slide_ghost_gone', ev("!document.querySelector('.pl-art.ghost') && !document.getElementById('pArt').getAnimations().length"))
+    reads_ok(pg, 'slide_reads_on_cpu', BIG)
+    pg.wait_for_function(f'{amb} === __ullim.P.color', timeout=3000); check('slide_home_colour_after', True)
+    check('art_card_plain', with_art[0] is False and with_art[2] and ev(art) == with_art, [with_art, ev(art)])      # 앨범 색이 달라도 카드 바탕은 그대로
+    ev('void __ullim.playIndex(3)'); time.sleep(.9); r = ev(art); check('no_art_card_tinted', r[0] is True and not r[2] and r[1] != with_art[1], r)
+    ev('void __ullim.playIndex(0)'); time.sleep(.5); ev('__ullim.closePlayer()'); settle(pg); pg.wait_for_function(f'{amb} === __ullim.P.color', timeout=3000); check('close_soon_home_colour', True)
+    check('slide_no_errors', not pg.errs, pg.errs[:3])
+    pg.context.close()
+    pg, cdp = page(b, 1280, 800, phone=False)
+    ev = pg.evaluate
+    ev('__ullim.openPlayer()'); time.sleep(.6); r = ev(cards, 0); check('slide_pc_fades', r['moving'] == [1, 1] and r['fade'], r)      # PC 는 조금만 움직이므로 서서히 사라짐
+    check('slide_pc_no_errors', not pg.errs, pg.errs[:3])
+    pg.context.close()
+
+
+def unfold(b):
+    """폴드를 접고 펴기 · 돌리기 · PC 창 크기 바꾸기: 유리 지도를 GPU 에서 되읽지 않음. 재생 화면은 열린 채 새 크기에 맞고 노래는 이어짐"""
+    pg, cdp = page(b, 412, 915, pre=READS)
+    ev = pg.evaluate
+    reads_ok(pg, 'start_reads_on_cpu', LENS)
+    ev('window.__mark = 7; __ullim.openPlayer()'); settle(pg)
+    for name, w, h in (('unfold', 852, 883), ('fold', 412, 915), ('turn', 915, 412), ('turn_back', 412, 915)):
+        pg.set_viewport_size({'width': w, 'height': h}); time.sleep(.45); reads_ok(pg, f'{name}_reads_on_cpu', LENS)
+        box = ev("(() => { const r = document.getElementById('player').getBoundingClientRect(), p = document.querySelector('.pl-ctrl .play').getBoundingClientRect(); return [r.left, r.top, r.width, r.height, p.bottom <= innerHeight && p.right <= innerWidth && p.width > 20]; })()")
+        check(f'{name}_player_fits', box == [0, 0, w, h, True], box)
+    check('unfold_keeps_playing', ev('window.__mark === 7 && __ullim.PL.open && !__ullim.engine.deck.a.paused'))
+    check('unfold_no_errors', not pg.errs, pg.errs[:3])
+    pg.context.close()
+    pg, cdp = page(b, 1280, 800, phone=False, pre=READS)
+    pg.evaluate('__reads.length = 0'); pg.set_viewport_size({'width': 1100, 'height': 700}); time.sleep(.45); reads_ok(pg, 'window_resize_reads_on_cpu', LENS)
+    check('window_resize_no_errors', not pg.errs, pg.errs[:3])
+    pg.context.close()
+
+
 def quiet(b):
     """움직임 줄이기 설정 · 화면이 가려졌을 때 그림을 쉬는지"""
     pg, cdp = page(b, 412, 915, reduced=True)
@@ -392,7 +454,7 @@ def quiet(b):
     pg.context.close()
 
 
-PARTS = {f.__name__: f for f in (gestures, sheet_motion, back_preview, pip_and_sleep, remote, song_change, position, covered, layouts, quiet)}
+PARTS = {f.__name__: f for f in (gestures, sheet_motion, back_preview, pip_and_sleep, remote, song_change, song_slide, position, covered, layouts, unfold, quiet)}
 if __name__ == '__main__':
     only = sys.argv[2:] or list(PARTS)
     with sync_playwright() as p:
