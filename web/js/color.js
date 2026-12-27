@@ -71,7 +71,10 @@ export async function vivid(key, src) {
   if (vividMemo.has(key)) return vividMemo.get(key);
   let c = null;
   try {
-    const im = new Image(); im.src = src; await im.decode();
+    const im = new Image(), read = new Promise((res, rej) => { im.onload = res; im.onerror = rej; });
+    im.src = src;
+    // decode() 는 앱이 뒤에 있으면 다시 보일 때까지 끝나지 않는 웹뷰가 있음 → 그때는 읽히기만 하면 바로 (그리면서 풀림)
+    await (document.hidden ? read : Promise.race([im.decode(), read.then(() => new Promise(r => setTimeout(r, 500)))]));
     const cv = document.createElement('canvas'); cv.width = cv.height = 32;
     const g = cv.getContext('2d', { willReadFrequently: true });
     g.drawImage(im, 0, 0, 32, 32);

@@ -314,7 +314,8 @@ engine.decks.forEach(deck => {
     if (deck !== engine.deck) return;
     const self = performance.now() - P.selfPause < 1000;      // 앱이 방금 멈춘 것 (표시는 한 번 쓰면 지움)
     P.selfPause = -1e9;
-    if (!self && !a.ended && !a.error && a.getAttribute('src')) { STAB.ext++; if (document.hidden) STAB.extBg++; }
+    if (a.ended) return;                                       // 곡이 끝까지 감: 곧이어 오는 'ended' 가 다음 곡으로 — 그 사이 단추 · 알림 · 위젯이 '멈춤'으로 깜빡이지 않게
+    if (!self && !a.error && a.getAttribute('src')) { STAB.ext++; if (document.hidden) STAB.extBg++; }
     onPlayState();
   });
   a.addEventListener('waiting', () => { if (deck === engine.deck && !a.paused && !a.seeking && a.currentTime > 1) STAB.wait++; });   // 곡 데이터가 제때 안 와서 멈칫
@@ -542,6 +543,7 @@ function onTime() {
   const a = engine.deck.a;
   if (!TICK.t && uiOn()) startClock();                                    // 화면이 꺼져 있으면(백그라운드 재생) 화면 일은 하지 않음 — 다시 보일 때 한 번에
   if (!P.noted && a.currentTime > 5 && list[P.index]) { P.noted = true; noteRecent(list[P.index]); }
+  if (!P.ready && a.currentTime > 5 && a.duration - a.currentTime < 20 + (S.crossfade || 0)) { P.ready = true; readyNext(); }
   if (S.crossfade > 0 && !P.xf && !a.paused && !P.sleepEnd && S.repeat !== 'one' && isFinite(a.duration) &&
       a.duration > S.crossfade * 2 + 3 && a.duration - a.currentTime <= S.crossfade + 0.3) startCrossfade();
   const now = Date.now();
@@ -674,13 +676,14 @@ async function loadArt(t) {
   if (!t) { img.hidden = true; img.removeAttribute('src'); P.artUrl = null; P.artBlob = null; P.artKey = null; renderPlayerArt(); setAmbient(null); return; }
   const v0 = peek(t.key);
   const colorOf = v => (v && v.url ? vivid(t.key, v.url).then(c => c || v.color) : Promise.resolve(null)).then(c => { if (tok === artTok) setAmbient(c); });
-  if (v0) { if (v0.url) { img.src = v0.url; img.hidden = false; } colorOf(v0); }       // 아는 작은 그림 · 색은 바로 (큰 그림을 읽는 동안)
+  let dyed = null;
+  if (v0) { if (v0.url) { img.src = v0.url; img.hidden = false; } dyed = colorOf(v0); }       // 아는 작은 그림 · 색은 바로 (큰 그림을 읽는 동안)
   const art = await getArt(t);
   if (tok !== artTok) return;
   const url = art ? art.url : null;
   P.artUrl = url; P.artBlob = art ? art.blob : null; P.artKey = t.key;
   renderPlayerArt();
-  if (!v0) colorOf(art);                         // 작은 그림이 아직 없던 곡은 큰 그림에서 바로 (작은 그림은 차례를 기다릴 수 있음)
+  if (!v0) dyed = colorOf(art);                  // 작은 그림이 아직 없던 곡은 큰 그림에서 바로 (작은 그림은 차례를 기다릴 수 있음)
   thumb(t.key).then(v => {                       // 재생 막대의 작은 칸에는 작은 그림을 (768px 를 줄여 그리지 않게)
     if (tok !== artTok) return;
     const u = (v && v.url) || url;
@@ -688,8 +691,17 @@ async function loadArt(t) {
     if (PIP.on) PIP.render();
   });
   updateMediaSession();
+  if (platform.name === 'android') await Promise.race([dyed, new Promise(r => setTimeout(r, 150))]);      // 위젯 색이 먼저 닿게 → 알림 · 위젯이 그림 · 색까지 한 번에 바뀜
+  if (tok !== artTok) return;
   pushNowPlaying(true);
   memHint();
+}
+/** 곡이 끝나 가면 다음 곡의 그림 · 색을 미리 만들어 둠 → 곡이 바뀌는 순간 재생 화면 · 잠금 화면 · 위젯이 기다리지 않고 바뀜 */
+function readyNext() {
+  if (S.repeat === 'one' || P.sleepEnd) return;
+  if (S.shuffle && (order.length !== list.length || order.indexOf(P.index) + 1 >= order.length)) return;      // 차례를 새로 섞을 때 — 여기서 미리 섞지는 않음
+  const n = nextIndex(true), t = n != null && n !== P.index ? list[n] : null;
+  if (t) getArt(t).then(v => v && vivid(t.key, v.url)).catch(() => 0);
 }
 /** 알림용: 이미 줄인 큰 그림(JPEG)을 그대로 data URL 로 (다시 풀지 않음) */
 function artDataUrl(blob) {
@@ -702,20 +714,21 @@ function nowInfo() {
   return t ? {
     hasTrack: true, title: displayTitle(t), artist: t.artist || '', album: t.album || '', playing: !a.paused, rate: a.playbackRate || 1, shuffle: !!S.shuffle, repeat: S.repeat || 'all',
     position: Math.round((a.currentTime || 0) * 1000), duration: Math.round((isFinite(a.duration) ? a.duration : t.duration || 0) * 1000),
+    wait: P.artSent !== t.key,                  // 이 곡의 그림 · 색이 아직 (곧 따라감) → 안드로이드는 잠깐 기다려 한 번에 바꿈 (Now.java)
   } : { hasTrack: false, playing: false };
 }
 function pushNowPlaying(withArt) {
   if (!platform.nowPlaying) return;
   if (!withArt || platform.name !== 'android' || !list[P.index]) { platform.nowPlaying(nowInfo()); return; }
   // 그림을 바꾸는 사이에 재생 · 멈춤이나 곡이 바뀔 수 있음 → 상태는 보내는 순간에 읽음 (옛 '멈춤'이 나중에 닿으면 재생 중인데 알림 · 위젯이 멈춤으로 보임)
-  const key = list[P.index].key, send = art => { const t = list[P.index]; if (t && t.key === key) platform.nowPlaying({ ...nowInfo(), art }); };
+  const key = list[P.index].key, send = art => { const t = list[P.index]; if (t && t.key === key) { P.artSent = key; platform.nowPlaying({ ...nowInfo(), art }); } };
   if (P.artBlob) artDataUrl(P.artBlob).then(send, () => send('')); else send('');
 }
 function updateMediaSession() {
   if (!('mediaSession' in navigator)) return;
   const t = list[P.index];
   try {
-    navigator.mediaSession.metadata = t ? new MediaMetadata({ title: displayTitle(t), artist: t.artist || '', album: t.album || '', artwork: P.artUrl ? [{ src: P.artUrl, sizes: '768x768', type: 'image/jpeg' }] : [] }) : null;
+    navigator.mediaSession.metadata = t ? new MediaMetadata({ title: displayTitle(t), artist: t.artist || '', album: t.album || '', artwork: P.artUrl ? [{ src: P.artUrl, sizes: '768x768', type: (P.artBlob && P.artBlob.type) || 'image/jpeg' }] : [] }) : null;
     navigator.mediaSession.playbackState = isPlaying() ? 'playing' : (t ? 'paused' : 'none');
   } catch (e) { /* noop */ }
 }
@@ -790,16 +803,18 @@ function widgetColors() {
 }
 /** 위젯 바탕의 진하기 */
 const WID_GLASS = { solid: 255, half: 190, glass: 110 };
-function pushWidgets() {
-  if (!platform.widgets || WID.t) return;
-  WID.t = setTimeout(() => {
+function pushWidgets(now) {                  // now: 곡이 바뀌어 색이 정해진 때 — 모으지 않고 바로
+  if (!platform.widgets || (WID.t && !now)) return;
+  clearTimeout(WID.t);
+  const send = () => {
     WID.t = 0;
     const pick = [...new Set([SOUND_PRESETS[0], ...userPresets.slice(0, 3), ...['phones', 'bassup', 'clear', 'hall', 'vocal', 'night', 'eight'].map(findPreset)])];
     const cur = S.preset && findPreset(S.preset);
     const o = { fxOn: !!S.fxOn, fx: activeFxCount(), preset: S.preset || '', presetName: cur ? cur.name : '', presets: pick.filter(Boolean).map(p => ({ id: p.id, name: WID_NAME[p.id] || p.name })), pal: widgetColors(), glass: WID_GLASS[S.widBg] || 255 };
     const sig = JSON.stringify(o);
     if (sig !== WID.sig) { WID.sig = sig; platform.widgets(o); }
-  }, 80);
+  };
+  if (now && WID.sig) send(); else WID.t = setTimeout(send, 80);
 }
 platform.onOpenFiles(items => addItems(items, { play: true }));
 
@@ -923,7 +938,7 @@ function onTrackChange() {
   loadArt(t);
   updateMediaSession();
   loadLyrics(list[P.index]);
-  P.noted = null;
+  P.noted = null; P.ready = false;
   markPlaying();
   if (PL.open && PL.tab === 'queue') renderQueue();
 }
@@ -1107,7 +1122,7 @@ function setAmbient(color) {
   P.color = color || null; P.colorSet = true;
   document.documentElement.style.setProperty('--amb', color || 'var(--accent)');
   if (S.accent === 'album') applyAccent();
-  applyTint(); paintPlayerBg(); pushWidgets();
+  applyTint(); paintPlayerBg(); pushWidgets(true);
 }
 
 /* ======================= 화면 이동 =======================

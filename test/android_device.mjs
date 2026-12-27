@@ -89,8 +89,28 @@ const cpu = () => {
   }
   return t;
 };
+/** 스레드 이름마다 쓴 CPU 시간(ms) — 무엇이 일하는지 */
+const threads = () => {
+  const m = new Map();
+  for (const l of sh('ps -A -o PID,NAME').split('\n')) {
+    const x = l.trim().match(/^(\d+) (.*)$/);
+    if (!x || !(x[2] === PKG || /webview.*sandboxed_process|webview_apk/.test(x[2]))) continue;
+    for (const t of sh(`cat /proc/${x[1]}/task/*/stat`).split('\n')) {
+      const i = t.lastIndexOf(')'); if (i < 0) continue;
+      const f = t.slice(i + 2).split(' '), k = (x[2] === PKG ? '앱 ' : '화면 ') + t.slice(t.indexOf('(') + 1, i);
+      m.set(k, (m.get(k) || 0) + (+f[11] + +f[12]) * 10);
+    }
+  }
+  return m;
+};
 const frames = () => +(sh(`dumpsys gfxinfo ${PKG}`).match(/Total frames rendered: (\d+)/) || [])[1] || 0;
-const load = async (sec = 15) => { const a = cpu(), f = frames(), t = Date.now(); await sleep(sec * 1000); const s = (Date.now() - t) / 1000; return { cpu: +((cpu() - a) / 10 / s).toFixed(1), fps: +((frames() - f) / s).toFixed(1) }; };
+/** sec 초 동안의 CPU(%) · 1초에 그린 장면 수. who: 많이 쓴 스레드도 (ms) */
+const load = async (sec = 15, who = false) => {
+  const f = frames(), w0 = who && threads(), a = cpu(), t = Date.now(); await sleep(sec * 1000);
+  const b = cpu(), s = (Date.now() - t) / 1000, w1 = who && threads(), r = { cpu: +((b - a) / 10 / s).toFixed(1), fps: +((frames() - f) / s).toFixed(1) };
+  if (who) r.who = Object.fromEntries([...w1].map(([k, v]) => [k, v - (w0.get(k) || 0)]).filter(x => x[1] > 0).sort((x, y) => y[1] - x[1]).slice(0, 7));
+  return r;
+};
 /** 화면 크기가 바뀐 때부터 새 크기의 장면들이 나온 때(ms). 앞 장면이 다 그려져야 다음 것이 불리므로 두 번째 것이 '새 모습이 보인 때'에 가까움 */
 const watch = p => p.ev(`(() => { const o = window.__tl = { r: [], f: [] }, f = () => { if (window.__tl !== o) return; o.f.push(performance.now()); requestAnimationFrame(f); }; requestAnimationFrame(f); addEventListener('resize', () => window.__tl === o && o.r.push(performance.now())); })()`);
 const seen = p => p.ev(`(() => { const o = window.__tl; window.__tl = null; if (!o || !o.r.length) return null; const r = o.r[0], a = o.f.filter(t => t > r).map(t => Math.round(t - r)); return { sizes: o.r.map(t => Math.round(t - r)), frames: a.slice(0, 10), total: a.length }; })()`);
@@ -100,7 +120,24 @@ const crashes = () => {
   const at = l.search(new RegExp(`Process: ${PKG.replace(/\./g, '\\.')}\\b|>>> ${PKG.replace(/\./g, '\\.')}|(?:Process: |>>> ).*webview.*sandboxed_process`));
   return at < 0 ? '' : l.slice(at, at + 2500);
 };
-const wake = async () => { sh('input keyevent KEYCODE_WAKEUP'); sh('wm dismiss-keyguard'); await sleep(900); };
+/** 화면이 온통 검은지 (잠든 화면 · 그리기가 끊긴 가상 기기) */
+const black = () => {
+  try {
+    const b = execFileSync('adb', ['exec-out', 'screencap'], { maxBuffer: 64e6, timeout: 60000 });
+    for (let i = 300000; i < b.length - 4; i += 4 * 997) if (b[i] > 24 || b[i + 1] > 24 || b[i + 2] > 24) return false;
+    return b.length > 1e6;
+  } catch (e) { return false; }
+};
+const wake = async () => {
+  for (let k = 0; k < 4; k++) {
+    sh('input keyevent KEYCODE_WAKEUP'); sh('wm dismiss-keyguard'); await sleep(900);
+    if (!black()) return;
+    await sleep(2000); if (!black()) return;                  // 천천히 켜지는 중
+    sh('input keyevent KEYCODE_SLEEP'); await sleep(1500);
+  }
+  // 안드로이드 17 그림에서 가끔: 화면을 껐다 켜면 에뮬레이터가 그림판을 잃어(bad color buffer handle) 다시는 그리지 못함 → 새로 켜서 다시 (android-test.yml)
+  console.log('가상 기기의 화면이 돌아오지 않음 (에뮬레이터 문제)'); process.exit(3);
+};
 
 async function install(apk) {
   sh(`am force-stop ${PKG}`);
@@ -150,13 +187,19 @@ const T = {
     const a = await c.p.ev('[__ullim.engine.deck.a.currentTime, __ullim.P.index]'), t = Date.now(); await sleep(8000);
     const b = await c.p.ev('[__ullim.engine.deck.a.currentTime, __ullim.P.index]'), el = (Date.now() - t) / 1000;
     check('bg_keeps_time', a[1] !== b[1] || Math.abs(b[0] - a[0] - el) < 1.2, { a, b, el });
-    const i0 = b[1]; await c.p.ev('__ullim.engine.deck.a.currentTime = __ullim.engine.deck.a.duration - 4');
+    const i0 = b[1];
+    // 뒤에서 곡이 바뀌면 새 그림 · 색까지 얼마 만에 따라오는지 (잠금 화면 · 위젯에 보이는 것). 시험 곡은 그림 색이 모두 다름
+    const follow = "(async () => { const P = __ullim.P, i = P.index, c = P.color, t0 = performance.now(), nap = ms => new Promise(r => setTimeout(r, ms)); while (P.index === i && performance.now() - t0 < 14000) await nap(20); const t = performance.now(), o = {}; while (performance.now() - t < 9000) { if (!o.art && P.artSent === __ullim.engine.deck.track.key) o.art = Math.round(performance.now() - t) || 1; if (!o.color && P.color !== c) o.color = Math.round(performance.now() - t) || 1; if (o.art && o.color) break; await nap(20); } return o; })()";
+    await c.p.ev('__ullim.engine.deck.a.currentTime = __ullim.engine.deck.a.duration - 6');
+    const f1 = result.info.follow = { natural: await c.p.ev(follow) };
     check('bg_next_song', await until(() => c.p.ev(`__ullim.P.index !== ${i0} && !__ullim.engine.deck.a.paused && __ullim.engine.deck.a.currentTime > 1`), 15000));
+    check('bg_art_ready', f1.natural.art < 1500 && f1.natural.color < 1500, f1.natural);
     check('session_follows', await until(playing, 6000), media());
     key('pause'); check('media_pause', await until(() => c.p.ev('__ullim.engine.deck.a.paused'), 5000)); check('session_paused', await until(paused, 5000), media());
     await sleep(3000);
     key('play'); check('media_play_from_background', await until(() => c.p.ev('!__ullim.engine.deck.a.paused'), 5000));
-    const k = await c.p.ev('__ullim.P.index'); key('next'); check('media_next', await until(() => c.p.ev(`__ullim.P.index !== ${k}`), 5000));
+    const k = await c.p.ev('__ullim.P.index'), fw = c.p.ev(follow); key('next'); check('media_next', await until(() => c.p.ev(`__ullim.P.index !== ${k}`), 5000));
+    f1.skip = await fw; check('bg_art_follows', f1.skip.art < 6000 && f1.skip.color < 6000, f1.skip);
     sh('input keyevent KEYCODE_SLEEP'); await sleep(6000);
     const x = await c.p.ev('__ullim.engine.deck.a.currentTime'); await sleep(5000); const y = await c.p.ev('__ullim.engine.deck.a.currentTime');
     check('screen_off_keeps_playing', Math.abs(y - x - 5) < 1.2 || y < x, { x, y });
@@ -166,11 +209,12 @@ const T = {
   },
   /** 수면 타이머 실시간 정보 */
   async live(c) {
-    await launch(); await c.p.ev("__ullimCommand('sleepAdd', '15')"); await sleep(1500);
-    const d = sh('dumpsys notification --noredact'), i = d.indexOf(`pkg=${PKG}`), mine = d.split('NotificationRecord(').filter(b => b.includes(PKG) && /id=8\b/.test(b)).join('\n');
-    check('sleep_notification', !!mine, d.slice(i, i + 300));
-    if (SDK >= 36) check('promoted_ongoing', /PROMOTED_ONGOING/.test(mine), (mine.match(/flags=.*/) || [])[0]);
-    result.info.live = { flags: (mine.match(/flags=.*/) || [])[0], template: (mine.match(/android\.template=.*/) || [])[0], sys: await c.p.ev('JSON.parse(UllimAndroid.sys()).live') };
+    await launch(); await c.p.ev("__ullimCommand('sleepAdd', '15')");
+    const find = () => sh('dumpsys notification --noredact').split('NotificationRecord(').filter(b => b.includes(PKG) && /id=8\b/.test(b)).join('\n'), mine = await until(find, 8000, 700) || '';
+    check('sleep_notification', !!mine);
+    const y = await c.p.ev('JSON.parse(UllimAndroid.sys())');
+    if (y.promoted) check('promoted_ongoing', /PROMOTED_ONGOING/.test(mine), (mine.match(/flags=.*/) || [])[0]);      // 16.0 은 띄우지 않는 휴대폰이 있음 (그때는 보통 알림)
+    result.info.live = { flags: (mine.match(/flags=.*/) || [])[0], template: (mine.match(/android\.template=.*/) || [])[0], state: y.live, promoted: y.promoted };
     await home(); await sleep(4000); shot('20-live-chip');
     sh('cmd statusbar expand-notifications'); await sleep(4000); shot('21-shade'); sh('cmd statusbar collapse'); await sleep(1200);
     sh('input keyevent KEYCODE_SLEEP'); await sleep(3000); sh('input keyevent KEYCODE_WAKEUP'); await sleep(4000); shot('22-lockscreen-live'); await wake();
@@ -184,7 +228,9 @@ const T = {
     await sleep(800); sh('cmd statusbar expand-settings'); await sleep(4000); shot('30-quick-settings');
     sh(`cmd statusbar click-tile ${PKG}/.PlayTile`); check('tile_pauses', await until(() => c.p.ev('__ullim.engine.deck.a.paused'), 6000), media());
     await sleep(1200); sh(`cmd statusbar click-tile ${PKG}/.PlayTile`); check('tile_plays', await until(() => c.p.ev('!__ullim.engine.deck.a.paused'), 6000), media());
-    const fx = await c.p.ev('__ullim.S.fxOn'); sh(`cmd statusbar click-tile ${PKG}/.FxTile`); check('tile_fx', await until(() => c.p.ev(`__ullim.S.fxOn !== ${fx}`), 6000));
+    const fx = await c.p.ev('__ullim.S.fxOn'); let n = 0, ok = false;
+    while (!ok && n++ < 2) { sh(`cmd statusbar click-tile ${PKG}/.FxTile`); ok = await until(() => c.p.ev(`__ullim.S.fxOn !== ${fx}`), 8000); }      // 느린 가상 기기는 버튼을 처음 이을 때 오래 걸림
+    result.info.fxClicks = n; check('tile_fx', ok);
     await sleep(900); shot('31-quick-settings-off'); sh(`cmd statusbar click-tile ${PKG}/.FxTile`); await sleep(500);
     check('tile_stays_out', !front().includes(PKG), front());
     sh('cmd statusbar collapse'); await sleep(600);
@@ -281,6 +327,7 @@ const T = {
   },
   /** 자판이 올라오면 */
   async keyboard(c) {
+    sh('settings put secure show_ime_with_hard_keyboard 1');      // 가상 기기에는 키보드가 달려 있는 셈이라, 이것이 없으면 화면 자판이 안 뜨는 판이 있음
     await launch(); await c.p.ev("__ullim.showPlaylist(__ullim.pls[0]); __ullim.toggleSearch(true)"); await sleep(600);
     const n = await c.p.ev("(() => { const i = [...document.querySelectorAll('input')].find(x => x.offsetParent && /search|text/.test(x.type)); if (!i) return null; const r = i.getBoundingClientRect(); return [(r.left + r.width / 2) * devicePixelRatio, (r.top + r.height / 2) * devicePixelRatio]; })()");
     if (!n) { check('keyboard_input_found', false); return; }
@@ -300,9 +347,9 @@ const T = {
       await p.ev('__ullim.openPlayer()'); await seek(2); await sleep(3000); r.player = await load();
       sh('settings put system accelerometer_rotation 0'); await watch(p); sh('settings put system user_rotation 1'); await sleep(5000); r.turn = await seen(p); sh('settings put system user_rotation 0'); await sleep(2500);
       await p.ev('__ullim.closePlayer()'); await sleep(1500);
-      await home(); await seek(2); await sleep(3000); r.background = await load();
-      await seek(-4); r.change = await load();
-      sh('input keyevent KEYCODE_SLEEP'); await seek(2); await sleep(4000); r.screenOff = await load(); await wake();
+      await home(); await seek(2); await sleep(3000); r.background = await load(15, true);
+      await seek(-4); r.change = await load(15, true);
+      sh('input keyevent KEYCODE_SLEEP'); await seek(2); await sleep(4000); r.screenOff = await load(15, true); await wake();
       await launch(); await p.ev("__ullimCommand('pause')"); await sleep(10000); r.paused = await load(10);
       const m = sh(`dumpsys meminfo ${PKG}`).match(/TOTAL PSS:\s*(\d+)/) || sh(`dumpsys meminfo ${PKG}`).match(/TOTAL\s+(\d+)/); r.mem = m ? Math.round(m[1] / 1024) : null;
       p.close();

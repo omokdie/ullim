@@ -320,7 +320,7 @@ final class Widgets {
     }
     static boolean pin(Context c) {
         try {
-            if (!canPin(c)) return false;
+            if (Build.VERSION.SDK_INT < 26 || !canPin(c)) return false;
             Bundle b = new Bundle();
             b.putParcelable(AppWidgetManager.EXTRA_APPWIDGET_PREVIEW, home(c, 340, 160));
             return AppWidgetManager.getInstance(c).requestPinAppWidget(new ComponentName(c, HomeWidget.class), b, null);

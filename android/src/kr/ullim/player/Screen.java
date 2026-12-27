@@ -76,7 +76,8 @@ final class Screen {
     // 지금 화면 설정 (바뀌면 onConfig)
     private int dpi;
     private boolean night;
-    private View nudged;                       // 폭을 다시 재게 하는 중인 웹뷰
+    private Nudge nudged;                      // 웹뷰가 폭을 다시 재게 하는 중
+    private int turn;                          // 배율이 바뀐 횟수 (앞의 확인은 그만둠)
 
     Screen(MainActivity activity) {
         a = activity;
@@ -91,7 +92,6 @@ final class Screen {
     void attach() {
         backState(false);
         Fold.watch(this);
-        if (Build.VERSION.SDK_INT >= 25) V25.shortcuts(a);
     }
 
     /* ---------------- 색 · 가장자리 ---------------- */
@@ -133,27 +133,41 @@ final class Screen {
         if (c.densityDpi != dpi) {
             dpi = c.densityDpi;
             root.requestApplyInsets();
-            for (int t : new int[]{120, 900, 2600}) a.main.postDelayed(() -> refit(4), t);
+            final int k = ++turn;
+            a.main.postDelayed(this::nudge, 60);          // 거의 늘 어긋나므로 우선 한 번
+            for (int t : new int[]{400, 1000, 2000, 3500, 6000}) a.main.postDelayed(() -> { if (k == turn) refit(); }, t);
         }
     }
     /** 화면 밀도가 바뀌면(설정의 화면 크기 · 다른 디스플레이로 옮긴 창 · 접었다 펴기) 웹뷰가 폭을 옛 밀도로 잰 채 남아 오른쪽 · 아래가 잘리거나 빔.
-        크기를 1px 줄였다 되돌리면 다시 재므로, 맞을 때까지 몇 번만 */
-    private void refit(final int left) {
-        if (a.web == null || left <= 0 || nudged == a.web) return;
+        크기를 1px 줄였다 되돌리면 다시 잼. 웹뷰가 새 밀도를 아는 때는 휴대폰마다 달라, 몇 초 동안 몇 번 확인해 아직 어긋나 있으면 다시 */
+    private void refit() {
+        final View w = a.web;
+        if (w == null || nudged != null) return;
         a.web.evaluateJavascript("innerWidth", v -> {
-            if (a.web == null || nudged == a.web) return;
-            final float want = a.web.getWidth() / a.getResources().getDisplayMetrics().density;
-            try { if (Math.abs(Float.parseFloat(v) - want) < 1.5f) return; } catch (Exception e) { return; }
-            final View w = nudged = a.web;
-            w.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
-                @Override public void onLayoutChange(View x, int l, int t, int r, int b, int l0, int t0, int r0, int b0) {
-                    if (r - l == r0 - l0) return;        // 줄인 폭으로 정말 배치된 뒤에 되돌림 (한 장면 안에서 되돌리면 바뀐 것이 없는 셈)
-                    w.removeOnLayoutChangeListener(this);
-                    a.main.postDelayed(() -> { nudged = null; side(0); a.main.postDelayed(() -> refit(left - 1), 200); }, 50);
-                }
-            });
-            side(1);
+            if (a.web != w) return;
+            try { if (Math.abs(Float.parseFloat(v) - w.getWidth() / a.getResources().getDisplayMetrics().density) >= 1.5f) nudge(); } catch (Exception e) { /* 화면이 바뀌는 중 */ }
         });
+    }
+    private void nudge() { if (a.web != null && nudged == null) nudged = new Nudge(a.web); }
+    /** 1px 줄인 폭으로 정말 배치된 뒤에 되돌림 (한 장면 안에서 되돌리면 바뀐 것이 없는 셈) */
+    private final class Nudge implements View.OnLayoutChangeListener, Runnable {
+        final View w;
+        Nudge(View v) {
+            w = v;
+            w.addOnLayoutChangeListener(this);
+            a.main.postDelayed(this, 900);               // 배치가 일어나지 않아도(화면이 가려짐) 줄인 채로 남지 않게
+            side(1);
+        }
+        @Override public void onLayoutChange(View x, int l, int t, int r, int b, int l0, int t0, int r0, int b0) {
+            if (r - l == r0 - l0) return;
+            a.main.removeCallbacks(this);
+            a.main.postDelayed(this, 50);
+        }
+        @Override public void run() {
+            w.removeOnLayoutChangeListener(this);
+            nudged = null;
+            side(0);
+        }
     }
     private void side(int px) {
         if (a.web == null) return;
@@ -257,7 +271,7 @@ final class Screen {
             o.put("oneui", one / 100.0);
             o.put("name", one > 0 ? "One UI " + one / 100 + (one % 100 > 0 ? "." + one % 100 / 10 : "") + " · 안드로이드 " + Build.VERSION.RELEASE : "안드로이드 " + Build.VERSION.RELEASE);
             o.put("live", SleepLive.state(a));
-            o.put("promoted", v >= 36);
+            o.put("promoted", SleepLive.promotes(a));
             o.put("pip", pipAble());
             o.put("widgets", Widgets.canPin(a));
             o.put("lockWidget", one >= 900);
@@ -282,21 +296,20 @@ final class Screen {
     /* ================================================================ 판별 묶음 */
     @TargetApi(25)
     static final class V25 {
-        /** 앱 아이콘을 길게 누르면 나오는 메뉴. (고정 메뉴(XML)는 누를 때 시스템이 앱을 새로 시작시켜 소리가 끊기므로 코드로 등록) */
-        static void shortcuts(MainActivity a) {
+        /** 앱 아이콘을 길게 누르면 나오는 메뉴. (고정 메뉴(XML)는 누를 때 시스템이 앱을 새로 시작시켜 소리가 끊기므로 코드로 등록). 뒤 스레드에서 부름 */
+        static void shortcuts(Context c) {
             try {
-                ShortcutManager m = a.getSystemService(ShortcutManager.class);
-                m.setDynamicShortcuts(Arrays.asList(
-                        one(a, 0, "resume", null, "이어서 듣기", R.drawable.ic_s_resume_fg, "resume"),
-                        one(a, 1, "shuffleAll", null, "모든 곡 섞어 듣기", R.drawable.ic_s_shuffle_fg, "shuffle"),
-                        one(a, 2, "open", "recent", "최근에 들은 곡", R.drawable.ic_s_recent_fg, "recent"),
-                        one(a, 3, "open", "fx", "음장", R.drawable.ic_s_fx_fg, "fx")));
+                c.getSystemService(ShortcutManager.class).setDynamicShortcuts(Arrays.asList(
+                        one(c, 0, "resume", null, "이어서 듣기", R.mipmap.ic_s_resume, R.drawable.ic_s_resume_fg),
+                        one(c, 1, "shuffleAll", null, "모든 곡 섞어 듣기", R.mipmap.ic_s_shuffle, R.drawable.ic_s_shuffle_fg),
+                        one(c, 2, "open", "recent", "최근에 들은 곡", R.mipmap.ic_s_recent, R.drawable.ic_s_recent_fg),
+                        one(c, 3, "open", "fx", "음장", R.mipmap.ic_s_fx, R.drawable.ic_s_fx_fg)));
             } catch (Exception e) { /* noop */ }
         }
-        static ShortcutInfo one(Context c, int rank, String cmd, String arg, String label, int fg, String img) {
-            int icon = Build.VERSION.SDK_INT >= 26 ? c.getResources().getIdentifier("ic_s_" + img, "mipmap", c.getPackageName()) : 0;
+        /** round: 모양을 폰에 맞춰 오려 주는 아이콘 (안드로이드 8+) */
+        static ShortcutInfo one(Context c, int rank, String cmd, String arg, String label, int round, int plain) {
             return new ShortcutInfo.Builder(c, cmd + (arg != null ? "-" + arg : "")).setShortLabel(label).setLongLabel(label).setRank(rank)
-                    .setIcon(Icon.createWithResource(c, icon != 0 ? icon : fg)).setIntent(Cmd.openIntent(c, cmd, arg)).build();
+                    .setIcon(Icon.createWithResource(c, Build.VERSION.SDK_INT >= 26 ? round : plain)).setIntent(Cmd.openIntent(c, cmd, arg)).build();
         }
     }
 
@@ -305,11 +318,9 @@ final class Screen {
         static final Rational RATIO = new Rational(2, 1);
         static PictureInPictureParams params(Screen s) {
             final PictureInPictureParams.Builder b = new PictureInPictureParams.Builder().setAspectRatio(RATIO);
-            final List<RemoteAction> l = new ArrayList<>();
-            l.add(act(s.a, R.drawable.ic_n_prev, "이전 곡", "prev"));
-            l.add(act(s.a, Now.playing ? R.drawable.ic_n_pause : R.drawable.ic_n_play, Now.playing ? "일시정지" : "재생", "toggle"));
-            l.add(act(s.a, R.drawable.ic_n_next, "다음 곡", "next"));
-            b.setActions(l);
+            final RemoteAction play = act(s.a, Now.playing ? R.drawable.ic_n_pause : R.drawable.ic_n_play, Now.playing ? "일시정지" : "재생", "toggle");
+            final List<RemoteAction> l = Arrays.asList(act(s.a, R.drawable.ic_n_prev, "이전 곡", "prev"), play, act(s.a, R.drawable.ic_n_next, "다음 곡", "next"));
+            if (Build.VERSION.SDK_INT < 37 || !V37.actions(b, l, play)) b.setActions(l);
             if (Build.VERSION.SDK_INT >= 31) V31.pip(s, b);
             if (Build.VERSION.SDK_INT >= 33) V33.pip(b);
             return b.build();
@@ -438,6 +449,11 @@ final class Screen {
     static final class V37 {
         static final String K = "handoff";
         static boolean last;
+        /** 17 QPR2(37.2)의 새 작은 창 메뉴: 재생 단추를 가운데에 크게. 빌드는 37.0 으로 하므로 이름으로 찾아 부름 */
+        static boolean actions(PictureInPictureParams.Builder b, List<RemoteAction> l, RemoteAction main) {
+            if (Build.VERSION.SDK_INT_FULL < 3700002) return false;
+            try { PictureInPictureParams.Builder.class.getMethod("setActions", List.class, RemoteAction.class).invoke(b, l, main); return true; } catch (Exception e) { return false; }
+        }
         static void handoff(Screen s) {
             final boolean want = s.handoff && Now.hasTrack;
             if (want == last && s.a.isHandoffEnabled() == want) return;

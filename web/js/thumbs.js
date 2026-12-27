@@ -218,7 +218,7 @@ function canvas(name, w, h) {
   if (c.height !== h) c.height = h;
   return c;
 }
-const toBlob = (c, q) => (c.convertToBlob ? c.convertToBlob({ type: 'image/jpeg', quality: q }) : new Promise(res => c.toBlob(res, 'image/jpeg', q)));
+const toBlob = (c, q, type = 'image/jpeg') => (c.convertToBlob ? c.convertToBlob({ type, quality: q }) : new Promise(res => c.toBlob(res, type, q)));
 
 async function make(key) {
   let info = null;
@@ -273,7 +273,8 @@ export function bigArt(key, pic) {
         g.clearRect(0, 0, w, h);
         g.imageSmoothingQuality = 'high';
         g.drawImage(img.src, 0, 0, w, h);
-        blob = await toBlob(c, 0.86);
+        // 앱이 뒤에 있으면 크로뮴은 JPEG 만들기를 '쉬는 시간'까지 1초 넘게 미룸 → 잠금 화면의 그림이 늦게 바뀜. WebP 는 뒤 스레드에서 바로 만듦
+        blob = await toBlob(c, 0.86, document.hidden ? 'image/webp' : 'image/jpeg');
       }
     } finally { img.close(); pic = null; }
     return blob ? { url: URL.createObjectURL(blob), blob } : null;

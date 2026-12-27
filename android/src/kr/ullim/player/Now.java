@@ -77,14 +77,30 @@ final class Now {
         });
     }
 
+    /** 곡이 바뀌어 새 그림 · 색을 기다리는 중 (HOLD 까지만) */
+    private static MainActivity held;
+    private static final long HOLD = 400;
+    private static final Runnable GIVE_UP = () -> { final MainActivity a = held; held = null; if (a != null && a.web != null) show(a); };
+
     static void take(MainActivity a, JSONObject o, long t, boolean hasArt, Bitmap big, Bitmap small) {
         if (a.web == null) return;                                   // 그사이 앱이 닫힘
         load(a);
-        final String was = title + '\n' + artist + '\n' + playing + hasTrack + dur;
+        final String song = title + '\n' + artist, was = song + '\n' + playing + hasTrack + dur;
         read(o);
         at = t;
         if (hasArt || !hasTrack) { art = big; cover = small; artSeq++; saveCover(a.getApplicationContext(), small); }
         if (!was.equals(title + '\n' + artist + '\n' + playing + hasTrack + dur)) save(a);
+        // 곡이 바뀌면 제목이 먼저, 그림 · 색은 조금 뒤에 옴 → 잠깐 모아 한 번에: 새 제목이 옛 그림과 섞여 보이지 않고, 알림 · 위젯도 세 번이 아니라 한 번만 그림
+        if (o.optBoolean("wait") && PlaybackService.running() && (held != null || !song.equals(title + '\n' + artist))) {
+            if (held == null) { held = a; a.main.postDelayed(GIVE_UP, HOLD); }
+            return;
+        }
+        a.main.removeCallbacks(GIVE_UP);
+        held = null;
+        show(a);
+    }
+    /** 바뀐 것을 알림 · 잠금 화면 · 작은 창 · 위젯 · 빠른 설정에 */
+    private static void show(MainActivity a) {
         PlaybackService.update(a);
         a.onNow();
         Widgets.push(a);
@@ -109,6 +125,7 @@ final class Now {
         load(a);
         try { readFx(new JSONObject(json)); } catch (Exception e) { return; }
         prefs(a).edit().putString("fx", json).apply();
+        if (held != null) return;                                    // 곧 그림과 함께 그림
         Widgets.push(a);
         Tiles.push(a);
     }
@@ -143,7 +160,7 @@ final class Now {
     /** 소리가 끝남(앱이 닫힘) → 위젯 · 빠른 설정 · 타이머 알림을 '멈춤'으로 */
     static void closed(Context c) {
         if (hasTrack) save(c);
-        pos = posNow(); at = SystemClock.elapsedRealtime(); playing = false;
+        pos = posNow(); at = SystemClock.elapsedRealtime(); playing = false; held = null;
         SleepLive.until = 0; SleepLive.songEnd = false; SleepLive.clear(c);
         Widgets.push(c);
         Tiles.push(c);

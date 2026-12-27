@@ -23,15 +23,12 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
-      - run: bash build/ci_android_sdk.sh
+      - run: bash build/ci_android_sdk.sh lint
       - run: SIGN=0 bash build/build_android.sh
       - run: bash build/android_lint.sh
-      - name: 다른 것도 훑어보기 (알림만)
-        if: always()
-        run: LINT_FLAGS=--showall bash build/android_lint.sh || true
   device:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 65
     strategy:
       fail-fast: false
       matrix:
@@ -67,11 +64,18 @@ jobs:
           EMU_GPU: ${{ matrix.gpu }}
         run: bash test/android_emulator.sh
       - name: 시험
-        timeout-minutes: 25
+        timeout-minutes: 40
+        env:
+          EMU_GPU: ${{ matrix.gpu }}
         run: |
-          export PATH="$ANDROID_HOME/platform-tools:$PATH"
-          bash test/android_songs.sh
-          OUT=out PARTS="$(cat test/android_parts 2>/dev/null || true)" node test/android_device.mjs new.apk old.apk
+          export PATH="$ANDROID_HOME/platform-tools:$PATH" OUT=out PARTS="$(cat test/android_parts 2>/dev/null || true)"
+          t() { bash test/android_songs.sh && node test/android_device.mjs new.apk old.apk; }
+          c=0; t || c=$?
+          if [ $c = 3 ]; then      # 가상 기기의 화면이 끊김 (앱과 상관없는 에뮬레이터 문제) → 새로 켜서 한 번 더
+            adb emu kill || true; timeout 30 tail --pid="$(pgrep -f qemu-system | head -1)" -f /dev/null || pkill -f qemu-system || true
+            rm -rf out; bash test/android_emulator.sh; c=0; t || c=$?
+          fi
+          exit $c
       - name: 로그에 남기기 (무너진 기록 · 콘솔 · 그림)
         if: always()
         run: bash test/android_report.sh

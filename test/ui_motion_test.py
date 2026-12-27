@@ -237,6 +237,29 @@ def remote(b):
     pg.context.close()
 
 
+def song_change(b):
+    """곡이 저절로 넘어갈 때(앱이 뒤에 있을 때도): '멈춤'으로 깜빡이지 않고 제목 · 그림 · 색이 한꺼번에 (다음 곡의 그림은 곡이 끝나 갈 때 미리 만들어 둠)"""
+    pg, cdp = page(b, 412, 915)
+    ev = pg.evaluate
+    ev("""(() => { const T = window.__t = { np: [], wid: [], cls: [] };
+      for (const [q, k, f] of [[window.__np, 'np', x => x], [window.__bridge, 'wid', x => x[0] === 'widgets' ? x[1] : null]]) { const o = q.push; q.push = (...x) => { for (const v of x) { const y = f(v); if (y) T[k].push([performance.now(), y]); } return o.apply(q, x); }; }
+      new MutationObserver(() => T.cls.push(document.body.classList.contains('playing'))).observe(document.body, { attributes: true, attributeFilter: ['class'] }); })()""")
+    for i, name in ((0, ''), (1, 'hidden_')):
+        ev(f'__ullim.playIndex({i})'); pg.wait_for_function('__ullim.engine.deck.a.currentTime > .3 && __ullim.engine.deck.a.duration > 5', timeout=6000)
+        if name: ev("Object.defineProperty(document, 'hidden', { get: () => true, configurable: true }); document.dispatchEvent(new Event('visibilitychange'))")
+        ev('__ullim.engine.deck.a.currentTime = __ullim.engine.deck.a.duration - 3'); time.sleep(.5)
+        ev('(() => { __t.np.length = __t.wid.length = __t.cls.length = 0; })()')
+        try: pg.wait_for_function(f'__ullim.P.index === {i + 1} && __t.np.some(x => x[1].art !== undefined)', timeout=9000)
+        except Exception: pass
+        time.sleep(.3)
+        r = ev("""(() => { const n = __t.np, a = n.find(x => x[1].art !== undefined); if (!a) return null; const t0 = n[0][0];
+          return { n: n.length, wait: n[0][1].wait, paused: n.some(x => !x[1].playing) || __t.cls.includes(false), art: Math.round(a[0] - t0), bytes: a[1].art.length, end: a[1].wait, same: a[1].title === n[0][1].title, color: __t.wid.map(x => Math.round(x[0] - a[0])) }; })()""")
+        check(name + 'change_no_pause_flash', r and not r['paused'], r)
+        check(name + 'change_all_at_once', r and r['n'] == 2 and r['wait'] is True and r['end'] is False and r['same'] and r['bytes'] > 1000 and r['art'] < 100 and all(x <= 5 for x in r['color']), r)
+    check('change_no_errors', not pg.errs, pg.errs[:3])
+    pg.context.close()
+
+
 def layouts(b):
     """화면 크기마다: 가로로 넘치지 않고, 재생 화면의 단추가 모두 화면 안에"""
     for name, w, h in (('phone', 412, 915), ('small', 344, 720), ('fold', 820, 900), ('fold_land', 880, 700), ('land', 880, 400), ('flip_cover', 400, 370), ('popup', 380, 460), ('tablet', 1280, 800)):
@@ -275,7 +298,7 @@ def quiet(b):
     pg.context.close()
 
 
-PARTS = {f.__name__: f for f in (gestures, back_preview, pip_and_sleep, remote, layouts, quiet)}
+PARTS = {f.__name__: f for f in (gestures, back_preview, pip_and_sleep, remote, song_change, layouts, quiet)}
 if __name__ == '__main__':
     only = sys.argv[2:] or list(PARTS)
     with sync_playwright() as p:

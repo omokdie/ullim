@@ -102,17 +102,19 @@ final class SleepLive {
         return new Notification.Action.Builder(Icon.createWithResource(c, R.drawable.ic_w_moon), label, p).build();
     }
 
-    /** 실시간 정보를 띄울 수 있는지: "on" · "blocked"(설정에서 꺼 둠) · null(이 판에는 없음) */
+    /** 실시간 정보(Live Update)를 띄우는 휴대폰인지. 16.0 에는 이름만 있고 아직 띄우지 않는 휴대폰이 있어, 된다고 할 때만 (16 QPR2 = 36.1 부터는 모두) */
+    static boolean promotes(Context c) { return Build.VERSION.SDK_INT >= 36 && (Build.VERSION.SDK_INT_FULL >= 3600001 || V36.can(c)); }
+    /** 남은 시간 알림: "on" · "blocked"(사용자가 시스템 설정에서 꺼 둠) */
     static String state(Context c) {
         try {
-            NotificationManager m = manager(c);
-            if (Build.VERSION.SDK_INT >= 36) return m.canPostPromotedNotifications() && m.areNotificationsEnabled() ? "on" : "blocked";
+            if (promotes(c)) return V36.can(c) && manager(c).areNotificationsEnabled() ? "on" : "blocked";
             return Build.VERSION.SDK_INT >= 33 && c.checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED && MainActivity.askedNotifications(c) ? "blocked" : "on";
         } catch (Exception e) { return "on"; }
     }
 
     @TargetApi(36)
     static final class V36 {
+        static boolean can(Context c) { try { return manager(c).canPostPromotedNotifications(); } catch (Exception e) { return false; } }
         static void promote(Notification.Builder b, long t) {
             b.getExtras().putBoolean("android.requestPromotedOngoing", true);      // Builder.setRequestPromotedOngoing 과 같은 일 (그 함수는 36.1 부터라 36.0 에서는 죽음)
             if (t <= 0) b.setShortCriticalText("곡 끝");      // 상태 표시줄 알약: 남은 시간을 모르면 글자로
