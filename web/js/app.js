@@ -1166,6 +1166,8 @@ function go(viewName, { pl = null, push = true, motion = null, at = 0 } = {}) {
   if (EDIT.on && v !== 'list') exitEdit(false);
   if (v !== 'list' && !$('searchBox').hidden) { query = ''; $('searchInput').value = ''; $('searchBox').hidden = true; }
   NAV.view = v; app.dataset.view = v;
+  const page = $(VIEWS[v]), back = page.classList.contains('leaving') ? halt(page) : null;      // 나가는 도중에 다시 불려 온 화면
+  settle(page);
   for (const [k, id] of Object.entries(VIEWS)) $(id).hidden = k !== v;
   const navOn = v === 'list' ? (narrow() ? 'home' : '') : v;
   document.querySelectorAll('[data-go]').forEach(b => { b.classList.toggle('on', b.dataset.go === navOn); b.setAttribute('aria-current', b.dataset.go === navOn ? 'page' : 'false'); });
@@ -1181,7 +1183,7 @@ function go(viewName, { pl = null, push = true, motion = null, at = 0 } = {}) {
   scroller.scrollTop = NAV.scroll[scrollKey(v)] || 0;
   if (v === 'list') { measureList(); renderRows(); }
   onScroll();
-  if (leave) enterView(v, motion != null ? motion : v === 'list' ? 'in' : from === 'list' && !push ? 'out' : 0, leave, at);
+  if (leave) enterView(v, motion != null ? motion : v === 'list' ? 'in' : from === 'list' && !push ? 'out' : 0, { ...leave, back }, at);
   backState();
 }
 /** 아래 메뉴 · 왼쪽 메뉴에서 고른 곳을 알리는 알약이 그 자리로 미끄러져 감 */
@@ -1192,26 +1194,40 @@ function navInd() {
   }
 }
 /* 화면이 바뀌는 움직임 — 나가는 화면은 그 자리에 잠깐 떠 있다가 사라지고, 새 화면이 들어온다. 위치 · 투명도만 바꾸므로 다시 그리지 않음.
-   폰: 옆으로 이어서 밀림 · 목록으로 들어가면 살짝 커지며. PC: 제자리에서 흐려지고 아래에서 살짝 떠오름 */
+   폰: 옆으로 이어서 밀림 · 목록으로 들어가면 살짝 커지며. PC: 제자리에서 흐려지고 아래에서 살짝 떠오름.
+   메뉴를 재빨리 오가면 앞의 움직임이 끝나기 전에 다음 것이 시작되므로, 언제나 지금 보이는 그 모습에서 이어서 움직임 */
+const runs = n => (n.getAnimations ? n.getAnimations() : []);
+/** 움직이던 화면을 멈추고 그때 보이던 모습을 돌려줌 (움직이는 중이 아니면 null) */
+function halt(n) {
+  const run = runs(n);
+  if (!run.length) return null;
+  const { opacity, transform } = getComputedStyle(n);
+  run.forEach(a => a.cancel());
+  return { opacity, transform };
+}
+/** 그 모습이 옆으로 밀려 있던 거리(px) */
+const shifted = look => (look ? Math.round(new DOMMatrix(look.transform).m41) : 0);
+/** 떠 있던 화면을 제자리로 */
+function settle(n) { n.classList.remove('leaving'); n.style.top = n.style.left = n.style.width = ''; }
 function leaving(from) {
   if (reduced() || !uiOn()) return { el: null };
-  const n = $(VIEWS[from]), b = n.getBoundingClientRect();
-  return { el: n, top: b.top, left: b.left, w: b.width };
+  const n = $(VIEWS[from]), was = halt(n), b = n.getBoundingClientRect();
+  return { el: n, was, top: b.top, left: b.left, w: b.width };
 }
 function enterView(v, kind, leave, at = 0) {
   const n = $(VIEWS[v]), old = leave.el, pc = !narrow();
   if (reduced()) return;
   if (old) {
-    old.getAnimations().forEach(a => a.cancel());
     old.classList.add('leaving');
     Object.assign(old.style, { top: leave.top + 'px', left: leave.left - at + 'px', width: leave.w + 'px' });
     const to = pc ? 'none' : kind === 'in' ? 'scale(.97)' : kind === 'out' ? 'translateX(26%)' : kind ? `translateX(${-kind * 22}%)` : 'none';
-    animate(old, [{ opacity: at ? 1 - Math.min(.35, Math.abs(at) / innerWidth) : 1, transform: `translateX(${at}px)` }, { opacity: 0, transform: to }], { duration: pc ? 130 : kind === 'out' ? 200 : 170, easing: EASE.out, fill: 'forwards' })
-      .then(a => { old.classList.remove('leaving'); old.style.top = old.style.left = old.style.width = ''; if (a) a.cancel(); });
+    const first = at ? { opacity: 1 - Math.min(.35, Math.abs(at) / innerWidth), transform: `translateX(${at}px)` } : leave.was || { opacity: 1, transform: 'none' };
+    animate(old, [first, { opacity: 0, transform: to }], { duration: pc ? 130 : kind === 'out' ? 200 : 170, easing: EASE.out, fill: 'forwards' })
+      .then(a => { if (a) { settle(old); a.cancel(); } });      // 없으면(null) 도중에 멈춘 것: 멈춘 쪽이 정리함
   }
-  if (pc) { animate(n, [{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], { duration: 220, easing: EASE.out }); return; }
+  if (pc) { animate(n, [leave.back || { opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], { duration: 220, easing: EASE.out }); return; }
   const start = kind === 'in' ? 'translateY(22px) scale(.985)' : kind === 'out' ? 'scale(.975)' : kind ? `translateX(${kind * 26}%)` : 'translateY(14px)';
-  animate(n, [{ opacity: 0, transform: start }, { opacity: 1, offset: .55 }, { opacity: 1, transform: 'none' }], { duration: 340, easing: EASE.move });
+  animate(n, [leave.back || { opacity: 0, transform: start }, { opacity: 1, offset: .55 }, { opacity: 1, transform: 'none' }], { duration: 340, easing: EASE.move });
 }
 /* 휴대폰: 좌우로 밀어 아래 메뉴 화면(홈 · 음장 · EQ · 설정) 사이를 옮기기.
    옆으로 밀리는 줄(플레이리스트 타일 · 장르 카드 · 칩) · 슬라이더 · 순서 바꾸기 손잡이 위에서는 하지 않음, 화면 가장자리는 안드로이드 뒤로 가기 몸짓 */
@@ -1252,7 +1268,7 @@ const TABS = ['home', 'fx', 'eq', 'set'];
         // 옆으로 밀리는 줄 위라면 그 줄이 더 밀릴 수 있을 때는 줄을 밀고, 끝에 닿아 있을 때만 화면을 옮김
         const sx = sw.sx;
         if (sx && (dx < 0 ? sx.scrollLeft < sx.scrollWidth - sx.clientWidth - 2 : sx.scrollLeft > 2)) { sw = null; return; }
-        sw.mode = 'h';
+        sw.mode = 'h'; halt(sw.view);      // 아직 들어오던 중이어도 바로 손가락을 따라옴
       } else { if (Math.abs(dy) > 12) sw = null; return; }
     }
     sw.dx = dx;
@@ -2321,6 +2337,7 @@ const plBox = $('player'), plArt = $('pArt');
 /* q: 0 = 미니 플레이어 자리, 1 = 다 열림. geo: 움직이기 전에 한 번만 잰 자리 (움직이는 동안 배치를 읽지 않게) */
 const SHEET = { q: 0, run: null, geo: null };
 function sheetMeasure() {
+  halt(plArt);                                           // 곡이 넘어가는 중이었으면 카드를 제자리에 두고 잼
   plBox.style.transform = 'none'; plArt.style.transform = 'none';
   const b = plArt.getBoundingClientRect(), m = $('art').getBoundingClientRect(), top = $('pbar').getBoundingClientRect().top;
   SHEET.geo = { travel: Math.max(80, top), art: b.width > 20 && b.height > 20 ? { s: m.width / b.width, x: m.left - b.left, y: m.top - b.top - top } : null };
@@ -2405,14 +2422,14 @@ function closePlayer(v = 0) {
 function togglePlayer() { if (PL.open) closePlayer(); else openPlayer(); }
 function setPlayerTab(tab) {
   if ((!narrow() || pair()) && !tab) tab = 'queue';
-  const was = PL.tab, moved = PL.open && was !== tab && !SHEET.run && narrow() && !pair(), out = moved && !was && uiOn() && !reduced() && artGhost();
+  const was = PL.tab, moved = PL.open && was !== tab && !SHEET.run && narrow() && !pair(), out = moved && !was && uiOn() && !reduced() && artGhost(), look = out && halt(plArt);
   PL.tab = tab;
   plBox.dataset.tab = tab || '';
   document.querySelectorAll('[data-ptab]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.ptab === tab)));
   if (tab === 'queue') renderQueue();
   hostLyrics();
   if (moved) {                                           // 그림 ↔ 목록 · 가사: 그림은 작아지며 사라지고, 새것은 자리에서 살짝 떠오름
-    if (out) animate(out, [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.92)' }], { duration: 130, easing: EASE.in, fill: 'forwards' }).then(() => out.remove());
+    if (out) animate(out, [look || { opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.92)' }], { duration: 130, easing: EASE.in, fill: 'forwards' }).then(() => out.remove());
     const n = tab ? $('pPanel') : plArt;
     animate(n, [{ opacity: 0, transform: tab ? 'translateY(16px)' : 'scale(.94)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: EASE.move });
   }
@@ -2444,10 +2461,12 @@ const artLean = (dx, tilt = dx) => `translateX(${dx}px) rotate(${(tilt / innerWi
     휴대폰은 두 장이 붙어 있는 것처럼 같은 빠르기로 함께 지나감: 단추로 넘기면 천천히 출발하고, 손가락으로 튕기면 그 빠르기를 이어 감 */
 function artSwap(dir, dx = 0) {
   if (!PL.open || !uiOn() || reduced() || SHEET.run || !plArt.offsetWidth) return;
+  const was = halt(plArt);                               // 연달아 넘기면: 들어오던 카드가 있던 그 자리에서 이어서 나감
+  if (!dx) dx = shifted(was);
   const old = artGhost(), w = plArt.offsetWidth, phone = narrow(), far = phone ? Math.max(w * 1.08, (innerWidth + w) / 2) : w * 0.34;
   const at = phone ? transform => ({ transform }) : (transform, opacity) => ({ transform, opacity });      // 휴대폰은 화면 밖까지 나가므로 투명도가 필요 없음: 값이 1 이어도 걸고 풀 때마다 카드를 통째로 다시 칠함
   const go = phone && !dx ? { duration: 420, easing: EASE.move } : { duration: phone ? 360 : 320, easing: EASE.out };
-  animate(old, [at(artLean(dx), 1), at(artLean(-dir * far, dx), 0)], { ...go, fill: 'forwards' }).then(() => old.remove());
+  animate(old, [was ? at(was.transform, was.opacity) : at(artLean(dx), 1), at(artLean(-dir * far, was ? 0 : dx), 0)], { ...go, fill: 'forwards' }).then(() => old.remove());
   animate(plArt, [at(`translateX(${dir * far + dx}px) scale(.94)`, 0), at('none', 1)], phone ? go : { duration: 420, easing: EASE.move });
   animate(document.querySelector('.pl-meta'), [{ opacity: 0, transform: `translateX(${dir * 22}px)` }, { opacity: 1, transform: 'none' }], { duration: 360, easing: EASE.out });
 }
@@ -2548,7 +2567,7 @@ function skip(dir, dx = 0) {
     g = null;
     if (!narrow() || e.touches.length !== 1 || openModal || openMenuClose || EDIT.on) return;
     const t = e.touches[0];
-    g = { from, x: t.clientX, y: t.clientY, mode: null, tr: [{ x: t.clientX, y: t.clientY, t: e.timeStamp }], art: !!e.target.closest('#pArt') };
+    g = { from, x: t.clientX, y: t.clientY, mode: null, tr: [{ x: t.clientX, y: t.clientY, t: e.timeStamp }], art: from === 'player' && (!!e.target.closest('#pArt') || (!SHEET.run && runs(plArt).length > 0)) };      // 카드가 넘어가는 중이면 빈 자리를 잡아도 카드를 잡은 것
   };
   $('pbar').addEventListener('touchstart', e => { if (!PL.open && e.target.closest('.pinfo')) start('mini', e); }, { passive: true });
   plBox.addEventListener('touchstart', e => { if (PL.open && !e.target.closest('input, .pl-panel, .menu, .pl-ctrl, .pl-foot, .pchip')) start('player', e); }, { passive: true });
@@ -2560,7 +2579,15 @@ function skip(dir, dx = 0) {
     if (!g.mode) {
       if (Math.abs(dx) < 9 && Math.abs(dy) < 9) return;
       const across = Math.abs(dx) > Math.abs(dy);
-      if (across) { if (g.from === 'player' && !g.art) { g = null; return; } if (P.index < 0) { g = null; return; } g.mode = 'x'; }
+      if (across) {
+        if (g.from === 'player' && !g.art || P.index < 0) { g = null; return; }
+        if (g.from === 'player' && SHEET.run) {          // 아직 열리는 중: 거의 다 왔으면 바로 끝내고 카드를 잡음, 아니면 지나침
+          if (SHEET.run.at().q < .97) { g = null; return; }
+          SHEET.run.cancel(); SHEET.run = null; sheetRest();
+        }
+        const was = halt(g.from === 'player' ? plArt : info);
+        g.mode = 'x'; g.x0 = g.from === 'player' ? shifted(was) : 0;      // 아직 들어오던 카드를 잡으면 그 자리에서부터
+      }
       else if (g.from === 'mini' ? dy < 0 : dy > 0) {
         if (g.from === 'mini' && !list.length && P.index < 0) { g = null; return; }
         g.mode = 'y';
@@ -2579,7 +2606,7 @@ function skip(dir, dx = 0) {
     g.dx = dx;
     const past = Math.abs(dx) > innerWidth * 0.24;
     if (past !== !!g.past) { g.past = past; if (past) haptic('edge'); }
-    if (g.from === 'player') plArt.style.transform = artLean(dx);
+    if (g.from === 'player') plArt.style.transform = artLean(g.x0 + dx, dx);
     else { info.style.transform = `translateX(${dx * 0.7}px)`; info.style.opacity = String(1 - Math.min(.6, Math.abs(dx) / innerWidth)); }
   };
   const end = e => {
@@ -2596,7 +2623,7 @@ function skip(dir, dx = 0) {
     const far = !cancel && (Math.abs(s.dx) > innerWidth * 0.24 || (Math.abs(s.dx) > 34 && Math.abs(v.x) > 480 && Math.sign(v.x) === Math.sign(s.dx)));
     const dir = s.dx < 0 ? 1 : -1, node = s.from === 'player' ? plArt : info, at = node.style.transform, op = node.style.opacity || 1;
     node.style.transform = ''; node.style.opacity = '';
-    if (far && skip(dir, s.from === 'player' ? s.dx : 0)) {
+    if (far && skip(dir, s.from === 'player' ? s.x0 + s.dx : 0)) {
       if (s.from === 'mini') animate(info, [{ opacity: 0, transform: `translateX(${dir * 60}px)` }, { opacity: 1, transform: 'none' }], { duration: 320, easing: EASE.move });
       return;
     }
