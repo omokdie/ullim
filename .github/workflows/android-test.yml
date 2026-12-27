@@ -23,8 +23,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: ['37', '34']
-        audio: ['none', 'pa']
+        include:
+          - { api: '37', gpu: software }
+          - { api: '37', gpu: lavapipe }
+          - { api: '37', gpu: swangle }
+          - { api: '34', gpu: software }
+          - { api: '34', gpu: swangle }
     steps:
       - uses: actions/checkout@v5
       - name: KVM
@@ -47,7 +51,7 @@ jobs:
       - name: 가상 기기 켜기
         timeout-minutes: 15
         env:
-          EMU_AUDIO: ${{ matrix.audio }}
+          EMU_GPU: ${{ matrix.gpu }}
         run: bash test/android_emulator.sh
       - name: 시험
         timeout-minutes: 25
@@ -62,7 +66,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: android-${{ matrix.api }}-${{ matrix.audio }}
+          name: android-${{ matrix.api }}-${{ matrix.gpu }}
           path: |
             out
             emulator.log
