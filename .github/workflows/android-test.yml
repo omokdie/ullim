@@ -33,7 +33,7 @@ jobs:
       fail-fast: false
       matrix:
         # test/** 브랜치는 여섯 판(안드로이드 17 ~ 12) 모두, 릴리스(build/**)는 17 · 14 만
-        api: ['37', '36', '34']
+        api: ['37', '36', '35', '34', '33', '31']
         gpu: [software]
     steps:
       - uses: actions/checkout@v5
@@ -64,7 +64,7 @@ jobs:
         env:
           EMU_GPU: ${{ matrix.gpu }}
         run: |
-          export PATH="$ANDROID_HOME/platform-tools:$PATH" OUT=out PARTS="${{ matrix.api == '37' && 'live,tiles,widget,pip,back' || 'why' }}"
+          export PATH="$ANDROID_HOME/platform-tools:$PATH" OUT=out PARTS="${{ matrix.api == '37' && 'live,tiles,widget,pip,back,why' || 'why' }}"
           t() { bash test/android_songs.sh && node test/android_device.mjs new.apk old.apk; }
           c=0; t || c=$?
           if [ $c = 3 ]; then      # 가상 기기의 화면이 끊김 (앱과 상관없는 에뮬레이터 문제) → 새로 켜서 한 번 더

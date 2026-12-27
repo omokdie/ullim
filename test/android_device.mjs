@@ -138,25 +138,27 @@ const black = () => {
   } catch (e) { return false; }
 };
 /** 잠금 화면이 떠 있는지 · 화면이 잠들었는지 */
-const locked = () => /KeyguardServiceDelegate\s+showing=true/.test(sh('dumpsys window policy'));
-const asleep = () => /mWakefulness=(?!Awake)\w/.test(sh('dumpsys power'));
+const locked = () => /KeyguardShowing=true/.test(sh('dumpsys activity activities'));
+const asleep = () => /\bmWakefulness=(?:Asleep|Dozing)/.test(sh('dumpsys power'));
 /** 화면을 켜고 잠금을 풂. 시스템이 '잠금 풀기'를 흘려들을 때가 있는데, 그대로 두면 잠금 화면이 10초 뒤 도로 꺼져 그 뒤의 시험이 모두 틀린 것으로 나옴 → 풀렸는지 보고 손으로 밀어서라도 */
+const diag = k => console.log('   잠금', k, JSON.stringify([sh('dumpsys power').split('\n').filter(l => /Wakeful/i.test(l)).slice(0, 5).map(l => l.trim()), sh('dumpsys activity activities').split('\n').filter(l => /Keyguard/i.test(l)).slice(0, 8).map(l => l.trim()), sh('dumpsys window policy').split('\n').filter(l => /showing=|occluded=/i.test(l)).slice(0, 4).map(l => l.trim()), (sh('dumpsys window').match(/mCurrentFocus=.*/) || [])[0]]));
 const wake = async () => {
-  const [w, h] = sh('wm size').match(/(\d+)x(\d+)(?!.*\dx\d)/s).slice(1).map(Number), ok = () => !asleep() && !locked() && !black();
+  const [w, h] = sh('wm size').match(/(\d+)x(\d+)(?!.*\dx\d)/s).slice(1).map(Number), saw = [];
+  const ok = last => { const v = [asleep(), locked(), black()]; saw.push(v.map(Number).join('')); return !v[0] && !v[2] && (!v[1] || last); };
   for (let k = 0; k < 4; k++) {
-    sh('input keyevent KEYCODE_WAKEUP'); sh('wm dismiss-keyguard'); await sleep(900);
-    for (let n = 0; n < 2 && locked(); n++) { (result.info.swipedUnlock ||= []).push(result.step || 'start'); sh(`input swipe ${w >> 1} ${Math.round(h * 0.8)} ${w >> 1} ${Math.round(h * 0.25)} 250`); await sleep(1500); }
-    if (ok()) return;
-    await sleep(2000); if (ok()) return;                      // 천천히 켜지는 중
+    diag('전'); sh('input keyevent KEYCODE_WAKEUP'); sh('wm dismiss-keyguard'); await sleep(900); diag('후');
+    for (let n = 0; n < 2 && locked(); n++) { sh(`input swipe ${w >> 1} ${Math.round(h * 0.8)} ${w >> 1} ${Math.round(h * 0.25)} 250`); await sleep(1500); }
+    let y = ok(); if (!y) { await sleep(2000); y = ok(k > 1); }      // 천천히 켜지는 중
+    if (y) { if (saw.length > 1) (result.info.wake ||= {})[result.step || 'start'] = saw; return; }
     sh('input keyevent KEYCODE_SLEEP'); await sleep(1500);
   }
   // 안드로이드 17 그림에서 가끔: 화면을 껐다 켜면 에뮬레이터가 그림판을 잃어(bad color buffer handle) 다시는 그리지 못함 → 새로 켜서 다시 (android-test.yml)
-  console.log('가상 기기의 화면이 돌아오지 않음 (에뮬레이터 문제)', { asleep: asleep(), locked: locked(), black: black() }); process.exit(3);
+  console.log('가상 기기의 화면이 돌아오지 않음 (에뮬레이터 문제) — 잠듦 · 잠김 · 까맘:', saw.join(' ')); process.exit(3);
 };
 
 async function install(apk) {
   sh(`am force-stop ${PKG}`);
-  try { adb('uninstall', PKG); } catch (e) { /* 처음 */ }
+  try { adb('uninstall', PKG); await sleep(2500); } catch (e) { /* 처음 */ }      // 곧바로 다시 깔아 켜면, 시스템이 옛 앱의 할 일을 뒤늦게 치우다 새 앱까지 끔
   adb('install', '-r', apk);
   for (const p of ['READ_MEDIA_AUDIO', 'POST_NOTIFICATIONS', 'READ_EXTERNAL_STORAGE']) sh(`pm grant ${PKG} android.permission.${p}`);
 }
@@ -388,11 +390,9 @@ const T = {
   },
   /** (임시) 재생 화면을 닫을 때 긴 장면이 어디서 오는지 */
   async why() {
-    const VAR = {
-      base: '', noglass: '*, *::before, *::after { backdrop-filter: none !important; -webkit-backdrop-filter: none !important }', noambient: '.ambient { display: none !important }',
-      keepapp: 'body.pl-open .side, body.pl-open .main, body.pl-open .bnav, body.pl-open .pbar { visibility: visible !important }', noart: '#pArt { transform: none !important }', noopacity: '#player { opacity: 1 !important }',
-      nocanvas: 'canvas { display: none !important }', noshadow: '*, *::before, *::after { box-shadow: none !important; filter: none !important; text-shadow: none !important }', nomask: '*, *::before, *::after { mask-image: none !important; -webkit-mask-image: none !important }', base2: '',
-    };
+    const BARS = 'html.sheeting .bnav, html.sheeting .pbar { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; background: color-mix(in srgb, var(--solid) 92%, transparent) !important }';
+    const HIDE = 'body.pl-open .side, body.pl-open .main, body.pl-open .bnav, body.pl-open .pbar { visibility: hidden !important }', NOWC = '.player.show { will-change: transform !important } .player .pl-art { will-change: auto !important }';
+    const VAR = { base: '', oldbars: BARS, oldhide: HIDE, nowc: NOWC, allold: BARS + HIDE + NOWC, noambient: '.ambient { display: none !important }', nocanvas: 'canvas { display: none !important }', noglass: '*, *::before, *::after { backdrop-filter: none !important; -webkit-backdrop-filter: none !important }', base2: '' };
     const med = l => Object.fromEntries(Object.keys(l[0]).map(k => [k, l.map(x => x[k]).sort((a, b) => a - b)[l.length >> 1]]));
     const both = async p => { const mv = { open: [], close: [] }; for (let k = 0; k < 3; k++) for (const w of ['open', 'close']) { mv[w].push(await sheet(p, w === 'open')); await sleep(200); } return { open: med(mv.open), close: med(mv.close), gaps: mv.close.map(x => x.gap) }; };
     const trace = async (p, name, go) => {
@@ -424,10 +424,12 @@ const T = {
           console.log('  ', name, k, JSON.stringify(await both(p))); await seek();
         }
         await p.ev('window.__ws.replaceSync("")');
-        // 안드로이드 부르기만 (움직임 없이) 했을 때의 가장 긴 장면 사이
-        const lone = js => p.ev(`new Promise(done => { const r = [], t0 = performance.now(); let last = t0; const f = () => { const n = performance.now(); r.push(Math.round(n - last)); last = n; if (n - t0 < 1500) requestAnimationFrame(f); else done({ frames: r.length, gap: Math.max(...r) }); }; requestAnimationFrame(f); setTimeout(() => { ${js} }, 200); })`);
-        for (const js of ['', 'UllimAndroid.backState(true)', 'UllimAndroid.backState(false)', "UllimAndroid.pip('auto')", "UllimAndroid.pip('manual')", "UllimAndroid.pace('fast')", "UllimAndroid.pace('calm')", "document.documentElement.classList.add('sheeting')", "document.documentElement.classList.remove('sheeting')", "document.body.classList.add('pl-open')", "document.body.classList.remove('pl-open')"]) console.log('   lone', js || '-', JSON.stringify(await lone(js)), JSON.stringify(await lone(js ? js + ';' : '')));
+        for (const [k, css] of [['base', ''], ['nowc', NOWC], ['hide', HIDE], ['base', ''], ['nowc', NOWC]]) {      // 열어 둔 채 가만히 있을 때의 힘
+          await p.ev(`window.__ws.replaceSync(${JSON.stringify(css)})`); await p.ev('__ullim.openPlayer()'); await sleep(2500); await seek(); await sleep(1500); console.log('   idle', k, JSON.stringify(await load(8))); await p.ev('__ullim.closePlayer()'); await sleep(1500);
+        }
+        await p.ev('window.__ws.replaceSync("")');
       }
+      if (name === 'old') { p.close(); continue; }
       await p.ev('__ullim.openPlayer()'); await sleep(3500); await trace(p, name + ' 닫기', '__ullim.closePlayer();'); await sleep(1500); await trace(p, name + ' 열기', '__ullim.openPlayer();');
       p.close();
     }
