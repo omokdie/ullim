@@ -105,7 +105,7 @@ xvfb-run -a <electron> --no-sandbox test/mem_driver.js build/desktop-app /tmp/me
 xvfb-run -a <electron> --no-sandbox test/cpu_probe.js build/desktop-app phone          # (선택) 재생 중 CPU (발열 비교)
 ```
 
-### 가상 기기 (1.4.0 부터 — 진짜 APK 를 안드로이드 17 · 14 에 깔아 봄)
+### 가상 기기 (1.4.0 부터 — 진짜 APK 를 깔아 봄: `test/**` 는 안드로이드 17 ~ 12 여섯 판, `build/**` 는 17 · 14)
 
 `build/**` · `test/**` 브랜치에 push 하면 `.github/workflows/android-test.yml` 이 GitHub 의 에뮬레이터(KVM)에서 `test/android_device.mjs` 를 돌린다:
 처음 켜기 · 재생 · 백그라운드(안드로이드 17 의 소리 규칙을 켠 채) · 잠금 화면 · 수면 타이머 실시간 정보 · 빠른 설정 · 위젯(앱을 죽인 뒤 다시 누르기까지) ·
