@@ -280,6 +280,7 @@ export function bigArt(key, pic) {
     return blob ? { url: URL.createObjectURL(blob), blob } : null;
   })().catch(() => null);
   bigs.set(key, p);
+  p.then(v => { p.done = v; });
   while (bigs.size > 3) {
     const [k, old] = bigs.entries().next().value;
     bigs.delete(k);
@@ -287,6 +288,9 @@ export function bigArt(key, pic) {
   }
   return p;
 }
+
+/** 큰 그림이 이미 만들어져 있으면 바로 (없으면 undefined) */
+export function peekBig(key) { const p = bigs.get(key); return p && p.done; }
 
 /** 이름으로 정해지는 그라데이션 (그림이 없을 때) */
 export function fallbackStyle(seed) {

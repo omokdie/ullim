@@ -7,7 +7,7 @@
  */
 const TAU = Math.PI * 2;
 export function waveBar(canvas) {
-  const g = canvas.getContext('2d');
+  const g = canvas.getContext('2d', { willReadFrequently: true });      // 작은 그림이라 CPU 로 그림: 굽은 선은 그래픽 장치에서 그리면 겹쳐 칠하는 준비가 장마다 들어 전체가 두 배 비쌌음
   let w = 0, h = 0, frac = 0, want = 0, amp = 0, phase = 0, grip = 0, held = false, c1 = '#fff', c2 = '#fff', rest = 'rgba(255,255,255,.22)', knob = '#fff', calm = false;
   function size() {
     const dpr = Math.min(3, window.devicePixelRatio || 1), nw = canvas.clientWidth, nh = canvas.clientHeight;

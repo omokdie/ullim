@@ -53,10 +53,10 @@ export function moving(ms = 160) {
 }
 export const isMoving = () => on;
 
-/** 움직이기: 끝나면 resolve. '움직임 줄이기' 면 바로 끝난 것으로 */
-export function animate(el, frames, { duration = 260, easing = EASE.move, delay = 0, fill = 'none', composite = 'replace' } = {}) {
+/** 움직이기: 끝나면 resolve. '움직임 줄이기' 면 바로 끝난 것으로. calm: 색이 스미는 것처럼 느린 것 (화면 주사율을 올리지 않음) */
+export function animate(el, frames, { duration = 260, easing = EASE.move, delay = 0, fill = 'none', composite = 'replace', calm = false } = {}) {
   if (!el || reduced() || typeof el.animate !== 'function') return Promise.resolve(null);
-  moving(duration + delay + 40);
+  if (!calm) moving(duration + delay + 40);
   const a = el.animate(frames, { duration, easing, delay, fill, composite });
   return a.finished.then(() => a, () => null);
 }

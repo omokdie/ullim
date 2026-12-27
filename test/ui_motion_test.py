@@ -396,6 +396,9 @@ def song_slide(b):
     """재생 화면에서 곡을 넘길 때: 휴대폰은 그림 카드의 자리만 바꿈(투명도를 걸면 카드를 통째로 다시 칠함), 그림을 줄이며 GPU 에서 되읽지 않음, 가려진 홈의 색은 그림이 다 넘어간 뒤에"""
     cards = """i => new Promise(done => { void __ullim.playIndex(i); setTimeout(() => { const g = document.querySelector('.pl-art.ghost'), n = [document.getElementById('pArt'), g].filter(Boolean);
         done({ moving: n.map(x => x.getAnimations().length), fade: n.some(x => x.getAnimations().some(a => a.effect.getKeyframes().some(k => 'opacity' in k))) }); }, 90); })"""
+    place = """js => { const box = n => { const b = n.getBoundingClientRect(); return [b.left, b.top, b.width]; }, a = document.getElementById('pArt'), was = box(a); eval(js);
+        const g = document.querySelector('.pl-art.ghost'); if (!g) return { was, at: null }; const all = [...g.getAnimations(), ...a.getAnimations()];
+        const at = [0, 60, 120, 200].map(t => { all.forEach(x => { x.pause(); x.currentTime = t; }); return [box(g), box(a)]; }); all.forEach(x => x.play()); return { was, at }; }"""
     amb, art = "document.documentElement.style.getPropertyValue('--amb')", "(() => { const n = document.getElementById('pArt'); return [n.classList.contains('noart'), getComputedStyle(n).backgroundColor, !document.getElementById('pArtImg').hidden]; })()"
     pg, cdp = page(b, 412, 915, pre=READS)
     ev = pg.evaluate
@@ -409,6 +412,11 @@ def song_slide(b):
     pg.wait_for_function(f'{amb} === __ullim.P.color', timeout=3000); check('slide_home_colour_after', True)
     check('art_card_plain', with_art[0] is False and with_art[2] and ev(art) == with_art, [with_art, ev(art)])      # 앨범 색이 달라도 카드 바탕은 그대로
     ev('void __ullim.playIndex(3)'); time.sleep(.9); r = ev(art); check('no_art_card_tinted', r[0] is True and not r[2] and r[1] != with_art[1], r)
+    ev('void __ullim.playIndex(1)'); time.sleep(.9)
+    r = ev(place, "void __ullim.playIndex(2)"); check('slide_starts_in_place', all(abs(x - y) < 1.1 for x, y in zip(r['was'], r['at'][0][0])), r)      # 떠나는 그림이 처음에 튀지 않음
+    gaps = [b[0] - a[0] for a, b in r['at']]; check('slide_same_pace', max(gaps) - min(gaps) < 14 and r['at'][3][0][0] < r['was'][0] - 200, gaps); time.sleep(.6)                 # 두 장이 붙어 있는 듯 함께 (들어오는 그림이 .94 배에서 커지는 만큼만 다름)
+    r = ev(place, "__ullim.setPlayerTab('queue')"); check('tab_art_leaves_in_place', r['at'] and all(abs(x - y) < 1.1 for x, y in zip(r['was'], r['at'][0][0])), r); time.sleep(.4)
+    check('tab_art_ghost_gone', ev("document.querySelectorAll('.pl-art').length") == 1); ev('__ullim.setPlayerTab(null)'); time.sleep(.4)
     ev('void __ullim.playIndex(0)'); time.sleep(.5); ev('__ullim.closePlayer()'); settle(pg); pg.wait_for_function(f'{amb} === __ullim.P.color', timeout=3000); check('close_soon_home_colour', True)
     check('slide_no_errors', not pg.errs, pg.errs[:3])
     pg.context.close()
@@ -417,6 +425,36 @@ def song_slide(b):
     ev('__ullim.openPlayer()'); time.sleep(.6); r = ev(cards, 0); check('slide_pc_fades', r['moving'] == [1, 1] and r['fade'], r)      # PC 는 조금만 움직이므로 서서히 사라짐
     check('slide_pc_no_errors', not pg.errs, pg.errs[:3])
     pg.context.close()
+
+
+def next_art(b):
+    """재생 화면에서 곡을 넘길 때 새 그림 카드가 빈 채로 들어오지 않음: 앞뒤 곡의 작은 그림은 미리 꺼내 두고, 조금 들은 뒤에는 다음 곡의 큰 그림까지 (그러면 작은 그림을 거치지 않음)"""
+    more = [dict(SONGS[i], key=M + '../media/' + SONGS[i]['name'], title=f'또 {SONGS[i]["title"]}') for i in (0, 2, 1)]                                              # 그림이 있는 곡들 (아직 본 적 없는 이름으로) → 5 · 6 · 7번째
+    for k, w, h in (('phone', 412, 915), ('pc', 1280, 800)):
+        pg, cdp = page(b, w, h, phone=k == 'phone')
+        ev, songs = pg.evaluate, more if k == 'phone' else [dict(s, key='/media?p=' + s['key']) for s in more]
+        def known(fn, *idx):
+            """그 곡들의 그림이 준비될 때까지 6초 기다림 → True, 아니면 준비되지 않은 곡들"""
+            for _ in range(60):
+                left = ev(f"import('/web/js/thumbs.js').then(m => {list(idx)}.filter(i => !(m.{fn} && m.{fn}(__ullim.list[i].key))))")
+                if not left: return True
+                time.sleep(.1)
+            return left
+        ev(f'__ullim.addItems({json.dumps(songs)}, {{ play: false }})')
+        ev("""(() => { const n = document.getElementById('pArt'), img = document.getElementById('pArtImg'), T = window.__t = { blank: 0, src: 0 };
+          new MutationObserver(() => { if (n.classList.contains('noart')) T.blank++; }).observe(n, { attributes: true, attributeFilter: ['class'] });
+          new MutationObserver(() => { T.src++; }).observe(img, { attributes: true, attributeFilter: ['src'] }); })()""")
+        ev('void __ullim.playIndex(4)'); time.sleep(.4); ev('__ullim.openPlayer()')
+        r = known('peek', 5, 6, 7); check(f'{k}_near_art_ready', r is True, r)
+        ev('__t.blank = 0')
+        for i in (5, 6, 7): ev(f'void __ullim.playIndex({i})'); time.sleep(.5)
+        r = ev('__t.blank'); check(f'{k}_cards_have_art', r == 0, r)
+        ev('void __ullim.playIndex(4)'); pg.wait_for_function('__ullim.engine.deck.a.currentTime > .1 && __ullim.engine.deck.a.duration > 5', timeout=6000)
+        for i in (0, 1, 2): ev(f"import('/web/js/thumbs.js').then(m => m.bigArt(__ullim.list[{i}].key))")                                                      # 큰 그림은 셋만 기억 → 앞에서 본 것은 잊음
+        ev('__ullim.engine.deck.a.currentTime = 5.2'); r = known('peekBig', 5); check(f'{k}_next_big_ready', r is True, r)
+        ev('__t.src = 0; void __ullim.playIndex(5)'); time.sleep(.9); r = ev("[__t.src, document.getElementById('pArtImg').src === __ullim.P.artUrl]"); check(f'{k}_big_art_at_once', r == [1, True], r)
+        check(f'{k}_next_art_no_errors', not pg.errs, pg.errs[:3])
+        pg.context.close()
 
 
 def unfold(b):
@@ -438,6 +476,39 @@ def unfold(b):
     pg.context.close()
 
 
+# 1초 동안 캔버스마다 무엇을 몇 번 그리는지: { 캔버스 이름: { clearRect: 장 수, fill · stroke: 경로를 칠한 수, fillRect: 네모 수 } }
+DRAWS = """ms => new Promise(done => { const C = CanvasRenderingContext2D.prototype, old = {}, n = {};
+  for (const k of ['clearRect', 'fill', 'stroke', 'fillRect']) { old[k] = C[k]; C[k] = function (...a) { const c = n[this.canvas.id] = n[this.canvas.id] || {}; c[k] = (c[k] || 0) + 1; return old[k].apply(this, a); }; }
+  setTimeout(() => { Object.assign(C, old); done(n); }, ms); })"""
+
+
+def listening(b):
+    """듣는 동안의 그리기: 막대는 네모로만(경로는 그래픽 장치에서 몇 배 비쌈), 물결은 CPU 캔버스에, 휴대폰에서 다음 트랙 · 가사를 보는 동안은 물결도 막대도 쉼. PC 의 화면 바꾸기는 옛 화면이 흐려지며"""
+    pg, cdp = page(b, 412, 915)
+    ev = pg.evaluate
+    ev("__ullim.S.repeat = 'one'; __ullim.openPlayer()"); settle(pg); time.sleep(.6)
+    r = ev(DRAWS, 1000); v, w = r.get('pViz', {}), r.get('pWave', {})
+    check('bars_and_wave_draw', 20 <= v.get('clearRect', 0) <= 36 and 20 <= w.get('clearRect', 0) <= 36, r)
+    check('bars_are_plain_rects', v.get('fillRect', 0) > 300 and not v.get('fill') and not v.get('stroke'), v)
+    check('wave_on_cpu', ev("document.getElementById('pWave').getContext('2d').getContextAttributes().willReadFrequently") is True)
+    for tab in ('queue', 'lyr'):
+        ev(f"__ullim.setPlayerTab('{tab}')"); time.sleep(1.6); r = ev(DRAWS, 1000)
+        check(f'{tab}_wave_rests', r.get('pWave', {}).get('clearRect', 0) <= 6 and not r.get('pViz'), r)
+        ev('__ullim.setPlayerTab(null)'); time.sleep(.5); r = ev(DRAWS, 500); check(f'{tab}_wave_back', r.get('pWave', {}).get('clearRect', 0) >= 9 and r.get('pViz', {}).get('clearRect', 0) >= 9, r)
+    check('listening_no_errors', not pg.errs, pg.errs[:3])
+    pg.context.close()
+    pg, cdp = page(b, 1280, 800, phone=False)
+    ev = pg.evaluate
+    for a, z in (('home', 'fx'), ('fx', 'lyr'), ('lyr', 'home'), ('home', 'list')):
+        ev(f"__ullim.go('{a}')"); time.sleep(.45)
+        r = ev("""([a, z]) => { const id = v => document.getElementById('view' + v[0].toUpperCase() + v.slice(1)), box = n => { const b = n.getBoundingClientRect(); return [b.left, b.top, b.width].map(Math.round); }, o = id(a), was = box(o); __ullim.go(z);
+          return { was, now: box(o), leaving: o.classList.contains('leaving'), moving: [o, id(z)].map(n => n.getAnimations().length), text: o.innerText.trim().length }; }""", [a, z])
+        check(f'pc_{a}_to_{z}_fades', r['leaving'] and r['was'] == r['now'] and r['moving'] == [1, 1] and r['text'] > 0, r); time.sleep(.3)
+        check(f'pc_{a}_gone', ev("a => { const n = document.getElementById('view' + a[0].toUpperCase() + a.slice(1)); return n.hidden && !n.classList.contains('leaving') && !n.style.top && !n.getAnimations().length; }", a))
+    check('pc_pages_no_errors', not pg.errs, pg.errs[:3])
+    pg.context.close()
+
+
 def quiet(b):
     """움직임 줄이기 설정 · 화면이 가려졌을 때 그림을 쉬는지"""
     pg, cdp = page(b, 412, 915, reduced=True)
@@ -454,7 +525,7 @@ def quiet(b):
     pg.context.close()
 
 
-PARTS = {f.__name__: f for f in (gestures, sheet_motion, back_preview, pip_and_sleep, remote, song_change, song_slide, position, covered, layouts, unfold, quiet)}
+PARTS = {f.__name__: f for f in (gestures, sheet_motion, back_preview, pip_and_sleep, remote, song_change, song_slide, next_art, position, covered, layouts, unfold, listening, quiet)}
 if __name__ == '__main__':
     only = sys.argv[2:] or list(PARTS)
     with sync_playwright() as p:

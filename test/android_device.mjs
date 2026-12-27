@@ -149,8 +149,10 @@ const songFlow = async (p, i) => {
   const off = bootAt(); sh(`dumpsys gfxinfo ${PKG} reset`);
   const t0 = await p.ev(`(() => { const t = Date.now(); void __ullim.playIndex(${i}); return t; })()`); await sleep(1900);
   const at = shown(off, t0, t0 + 1200), g = [...at, t0 + 1200].map((v, k) => v - (k ? at[k - 1] : t0));
+  songFlow.raw.push(at.map(v => Math.round(v - t0)).join(' '));
   return { frames: at.length, gap: Math.round(Math.max(...g)) };
 };
+songFlow.raw = [];
 /** 앱 · 화면 엔진(렌더러)이 무너진 기록 */
 const crashes = () => {
   let l = ''; try { l = adb('logcat', '-d', '-b', 'crash', '-v', 'raw'); } catch (e) { return ''; }
@@ -442,7 +444,7 @@ const T = {
       for (let k = 0; k < 9; k++) for (const w of ['open', 'close']) { fl[w].push(await flow(p, w === 'open')); await sleep(400); }
       r.openFlow = mid(fl.open); r.closeFlow = mid(fl.close); console.log('  ', name, 'flow', JSON.stringify({ open: r.openFlow, close: r.closeFlow, all: fl }));
       await p.ev('__ullim.openPlayer()'); await sleep(1500); const sf = []; for (let k = 1; k <= 9; k++) { sf.push(await songFlow(p, k % 4)); await sleep(900); }      // 곡마다 그림을 새로 줄여야 함 (최근 세 곡만 갖고 있음)
-      r.songFlow = mid(sf); console.log('  ', name, 'song', JSON.stringify({ ...r.songFlow, all: sf })); await p.ev('__ullim.closePlayer()'); await sleep(700);
+      r.songFlow = mid(sf); console.log('  ', name, 'song', JSON.stringify({ ...r.songFlow, all: sf, at: songFlow.raw.splice(0) })); await p.ev('__ullim.closePlayer()'); await sleep(700);
       await home(); await seek(2); await sleep(3000); r.background = await load(15, true);
       await seek(-4); r.change = await load(15, true);
       sh('input keyevent KEYCODE_SLEEP'); await seek(2); await sleep(4000); r.screenOff = await load(15, true); await wake();
