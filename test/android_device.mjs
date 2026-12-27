@@ -122,6 +122,23 @@ const sheet = (p, go) => p.ev(`new Promise(done => { const b = document.getEleme
     const end = r[r.length - 1][1], k = r.findIndex((v, i) => r.slice(i).every(w => Math.abs(w[1] - end) <= 1)), m = r.slice(0, k + 1), g = m.slice(1).map((v, i) => v[0] - m[i][0]);
     done({ first: (m.find(v => v[1] !== m[0][1]) || m[0])[0], rest: m[k][0], frames: g.length, gap: Math.max(0, ...g) }); };
   requestAnimationFrame(f); __ullim.${go ? 'openPlayer' : 'closePlayer'}(); })`);
+/** 재생 화면이 여닫히는 동안 휴대폰 화면에 정말 나온 장면 (gfxinfo — 화면을 옮기는 일은 합성기가 하므로 페이지의 장면 수로는 알 수 없음):
+    누른 때부터 첫 장면(first) · 움직인 시간(ms) · 장면 수 · 가장 길었던 장면 사이(gap) · 1초에 몇 장(fps) */
+const flow = async (p, go) => {
+  const [wall, up] = sh('date +%s%N; cat /proc/uptime').split('\n'), off = +up.split(' ')[0] * 1000 - wall / 1e6;
+  sh(`dumpsys gfxinfo ${PKG} reset`);
+  const [t0, t1] = await p.ev(`new Promise(done => { const b = document.getElementById('player'), t0 = Date.now(); __ullim.${go ? 'openPlayer' : 'closePlayer'}();
+    const f = () => { if (b.getAnimations().length || Date.now() - t0 < 60) setTimeout(f, 8); else done([t0, Date.now()]); }; setTimeout(f, 16); })`);
+  await sleep(700);
+  const at = [];
+  for (const m of sh(`dumpsys gfxinfo ${PKG} framestats`).matchAll(/---PROFILEDATA---\s*\n([^\n]*)\n([\s\S]*?)---PROFILEDATA---/g)) {
+    const k = m[1].split(',').indexOf('FrameCompleted');
+    for (const l of m[2].trim().split('\n')) { const v = +l.split(',')[k] / 1e6 - off; if (v >= t0 && v <= t1 + 150) at.push(v); }
+  }
+  at.sort((a, b) => a - b);
+  const g = at.slice(1).map((v, i) => v - at[i]);
+  return { first: Math.round((at[0] || t1) - t0), ms: t1 - t0, frames: at.length, gap: Math.round(Math.max(0, ...g)), fps: +(at.length / (t1 - t0 + 150) * 1000).toFixed(1) };
+};
 /** 앱 · 화면 엔진(렌더러)이 무너진 기록 */
 const crashes = () => {
   let l = ''; try { l = adb('logcat', '-d', '-b', 'crash', '-v', 'raw'); } catch (e) { return ''; }
@@ -416,6 +433,9 @@ const T = {
       const mv = { open: [], close: [] }, mid = l => Object.fromEntries(Object.keys(l[0]).map(k => [k, l.map(x => x[k]).sort((a, b) => a - b)[l.length >> 1]]));
       for (let k = 0; k < 5; k++) for (const w of ['open', 'close']) { mv[w].push(await sheet(p, w === 'open')); await sleep(300); }
       r.open = mid(mv.open); r.close = mid(mv.close);
+      const fl = { open: [], close: [] };
+      for (let k = 0; k < 9; k++) for (const w of ['open', 'close']) { fl[w].push(await flow(p, w === 'open')); await sleep(400); }
+      r.openFlow = mid(fl.open); r.closeFlow = mid(fl.close); console.log('  ', name, 'flow', JSON.stringify({ open: r.openFlow, close: r.closeFlow, all: fl }));
       await home(); await seek(2); await sleep(3000); r.background = await load(15, true);
       await seek(-4); r.change = await load(15, true);
       sh('input keyevent KEYCODE_SLEEP'); await seek(2); await sleep(4000); r.screenOff = await load(15, true); await wake();
