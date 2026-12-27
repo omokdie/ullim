@@ -281,6 +281,27 @@ def position(b):
     pg.context.close()
 
 
+def covered(b):
+    """재생 화면이 덮은 동안 밑의 화면은 누르거나 낭독되지 않게만(inert) 하고 그림은 남겨 둠 → 닫기 시작할 때 다시 그리는 조각이 몇 개 안 됨 (숨겼다 보이면 화면 하나를 통째로)"""
+    under = "(ids => ids.map(i => { const n = document.getElementById(i); return [i, n.inert, getComputedStyle(n).visibility]; }))"
+    for w, h, phone in ((412, 915, True), (1280, 800, False)):
+        pg, cdp = page(b, w, h, phone=phone, scale=2 if phone else 1)
+        ev, k = pg.evaluate, 'phone' if phone else 'pc'
+        ids = ['main', 'bnav', 'pbar'] if phone else ['main', 'side']
+        ev('__ullim.openPlayer()'); settle(pg); pg.wait_for_timeout(400)
+        r = ev(f'{under}({json.dumps(ids)})'); check(k + '_under_inert', all(x[1] and x[2] == 'visible' for x in r), r)
+        if not phone: check('pc_bar_stays', ev("!document.getElementById('pbar').inert"))
+        pg.wait_for_timeout(1500); f = os.path.join(os.environ.get('TMPDIR', '/tmp'), f'ullim_trace_{os.getpid()}.json')
+        b.start_tracing(page=pg, path=f, categories=['cc', 'devtools.timeline', 'blink.user_timing']); pg.wait_for_timeout(200)
+        ev("(() => { performance.mark('GO'); __ullim.closePlayer(); })()"); pg.wait_for_timeout(500); b.stop_tracing()
+        e = json.load(open(f))['traceEvents']; os.remove(f); t0 = next(x['ts'] for x in e if x['name'] == 'GO')
+        n = sum(x['name'] == 'RasterTask' and x.get('ph') == 'X' and 0 <= x['ts'] - t0 < 120000 for x in e)
+        check(k + '_close_redraws_little', n <= 9, n)
+        settle(pg); pg.wait_for_timeout(200); r = ev(f'{under}({json.dumps(ids)})'); check(k + '_under_back', not any(x[1] for x in r), r)
+        check(k + '_covered_no_errors', not pg.errs, pg.errs[:3])
+        pg.context.close()
+
+
 def layouts(b):
     """화면 크기마다: 가로로 넘치지 않고, 재생 화면의 단추가 모두 화면 안에"""
     for name, w, h in (('phone', 412, 915), ('small', 344, 720), ('fold', 820, 900), ('fold_land', 880, 700), ('land', 880, 400), ('flip_cover', 400, 370), ('popup', 380, 460), ('tablet', 1280, 800)):
@@ -294,9 +315,9 @@ def layouts(b):
         check(f'{name}_no_overflow', not over, over)
         for tab in ('null', "'queue'", "'lyr'"):
             ev(f'__ullim.openPlayer({tab})'); settle(pg); ev(f'__ullim.setPlayerTab({tab})'); time.sleep(.35)
-            out = ev("""[...document.querySelectorAll('.pl-ctrl button, .pl-tabs button, .pl-foot .rb, .pbar .play')].filter(n => n.offsetParent && getComputedStyle(n).visibility !== 'hidden').map(n => { const r = n.getBoundingClientRect(); return [n.id || n.title || n.textContent, r.left, r.top, r.right, r.bottom, r.width]; }).filter(r => r[1] < -1 || r[2] < -1 || r[3] > innerWidth + 1 || r[4] > innerHeight + 1 || r[5] < 20)""")
+            out = ev("""[...document.querySelectorAll('.pl-ctrl button, .pl-tabs button, .pl-foot .rb, .pbar .play')].filter(n => n.offsetParent && !n.closest('[inert]')).map(n => { const r = n.getBoundingClientRect(); return [n.id || n.title || n.textContent, r.left, r.top, r.right, r.bottom, r.width]; }).filter(r => r[1] < -1 || r[2] < -1 || r[3] > innerWidth + 1 || r[4] > innerHeight + 1 || r[5] < 20)""")
             check(f'{name}_player_{tab}_fits', not out, out[:3])
-            hit = ev("""(() => { const p = [...document.querySelectorAll('.pl-ctrl .play, .pbar .play')].find(n => n.offsetParent && getComputedStyle(n).visibility !== 'hidden' && n.getBoundingClientRect().width > 20); if (!p) return 'none'; const r = p.getBoundingClientRect(); const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return p.contains(e); })()""")
+            hit = ev("""(() => { const p = [...document.querySelectorAll('.pl-ctrl .play, .pbar .play')].find(n => n.offsetParent && !n.closest('[inert]') && n.getBoundingClientRect().width > 20); if (!p) return 'none'; const r = p.getBoundingClientRect(); const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return p.contains(e); })()""")
             check(f'{name}_player_{tab}_play_reachable', hit is True, hit)
         ev('__ullim.closePlayer()'); settle(pg)
         check(f'{name}_no_errors', not pg.errs, pg.errs[:3])
@@ -319,7 +340,7 @@ def quiet(b):
     pg.context.close()
 
 
-PARTS = {f.__name__: f for f in (gestures, back_preview, pip_and_sleep, remote, song_change, position, layouts, quiet)}
+PARTS = {f.__name__: f for f in (gestures, back_preview, pip_and_sleep, remote, song_change, position, covered, layouts, quiet)}
 if __name__ == '__main__':
     only = sys.argv[2:] or list(PARTS)
     with sync_playwright() as p:

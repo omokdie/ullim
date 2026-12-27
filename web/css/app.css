@@ -81,8 +81,6 @@ input, select { font: inherit; color: inherit; }
 }
 :root[data-glass="light"] .glass, :root[data-glass="rich"] .glass { -webkit-backdrop-filter: blur(22px) saturate(1.7); backdrop-filter: blur(22px) saturate(1.7); }
 :root[data-glass="off"] .glass::before { opacity: .35; }
-/* 재생 화면이 오르내리는 동안: 그 밑에 깔린 유리의 흐림을 쉼 (겹친 자리를 한 장마다 다시 계산하지 않게 — 덮여서 눈에 띄지 않음) */
-html.sheeting .bnav, html.sheeting .pbar { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; background: color-mix(in srgb, var(--solid) 92%, transparent); }
 
 /* ---------- 큰 배치 (PC · 태블릿 가로) ---------- */
 .app { position: static; }
@@ -399,7 +397,7 @@ body.editing .toast { bottom: calc(var(--bar-h) + var(--gap) * 2 + 68px); }
   position: fixed; z-index: 7; inset: 0; padding-bottom: calc(var(--bar-h) + var(--gap) * 2); display: flex; flex-direction: column;
   background: var(--bg); overflow: hidden; transform-origin: 50% 100%;
 }
-.player.show { will-change: transform; }
+.player.show { will-change: transform, opacity; }      /* 층을 처음부터 따로: 움직이기 시작할 때 · 끝날 때 화면만 한 그림을 다시 그리지 않게 */
 /* 배경: 색이 다른 두 층의 투명도만 바꿔 곡마다 부드럽게 (js paintPlayerBg) */
 .pl-bg { position: absolute; inset: 0; pointer-events: none; background: var(--bg); isolation: isolate; }
 .pl-bg i { --c: var(--accent); position: absolute; inset: 0; opacity: 0;
@@ -448,7 +446,6 @@ html.sheeting .pl-art { transform-origin: 0 0; }      /* 미니 플레이어의 
 .qrow .tx { min-width: 0; display: grid; }
 .qrow.cur { background: color-mix(in srgb, var(--tint) 16%, transparent); cursor: default; }
 .qmore { padding: 10px 8px; }
-body.pl-open .side, body.pl-open .main { visibility: hidden; }
 /* 물결 진행 막대: 그림은 캔버스(js/wave.js), 누르기 · 끌기 · 화면 낭독은 위에 겹친 투명한 range 가 맡음 */
 .wseek { position: relative; height: 38px; margin: 0 -4px; }
 .wseek canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -765,7 +762,7 @@ body.pl-open .side, body.pl-open .main { visibility: hidden; }
     grid-template-areas: "art art" "meta acts" "seek seek" "ctrl ctrl" "foot foot"; gap: 0; padding: 4px calc(22px + var(--sar)) calc(12px + var(--sab)) calc(22px + var(--sal));
   }
   .pl-left, .pl-right { display: contents; }
-  .pl-art { grid-area: art; width: var(--art); align-self: center; justify-self: center; border-radius: 30px; }
+  .pl-art { grid-area: art; width: var(--art); align-self: center; justify-self: center; border-radius: 30px; will-change: transform; }
   .pl-panel { grid-area: art; margin: 6px -8px 8px; touch-action: pan-y; }
   .player[data-tab=""] .pl-panel { display: none; }
   .player:not([data-tab=""]) .pl-art { display: none; }
@@ -793,7 +790,6 @@ body.pl-open .side, body.pl-open .main { visibility: hidden; }
   .lyhead { padding-top: 6px; }
   .lyform .lyrow { grid-template-columns: 1fr 1fr; }
   .lyform .lyrow .btn { grid-column: 1 / -1; justify-content: center; }
-  body.pl-open .bnav, body.pl-open .pbar { visibility: hidden; }
 
   .pane { max-width: 760px; margin: 0 auto; padding: 4px 0 24px; }
   /* 손가락으로 잡기 좋은 굵은 슬라이더 · 스위치 */

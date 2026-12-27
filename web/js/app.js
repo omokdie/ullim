@@ -900,7 +900,7 @@ function beat() {
   if (!PG.state || !uiOn() || isSaving() || reduced()) { stopBeat(); return; }
   BEAT.n = (BEAT.n + 1) % 4;
   const soft = PL.open && narrow() && performance.now() - BEAT.touch < 6000;
-  for (const g of document.querySelectorAll('.pg.on')) { if (!g.offsetParent) continue; g.classList.toggle('soft', soft); g.dataset.b = BEAT.n; }
+  for (const g of document.querySelectorAll('.pg.on')) { if (!g.offsetParent || g.closest('[inert]')) continue; g.classList.toggle('soft', soft); g.dataset.b = BEAT.n; }
   BEAT.t = setTimeout(beat, 400);
 }
 function startBeat() { if (!BEAT.t) { BEAT.n = 3; beat(); } }
@@ -967,7 +967,7 @@ function updateTimeUI(force) {
     // 유리 막대 안의 것이 바뀔 때마다 유리(흐림 · 굴절)를 다시 그려야 함 → 막대는 눈에 보일 만큼(1px ≈ 2/1000) 갔을 때, 글자는 초가 바뀔 때만
     if (!P.dragging) { if (force || Math.abs(+seek.value - v) >= 2) { seek.value = v; paintRange(seek); } setText($('cur'), fmtTime(cur)); }
     setText($('dur'), fmtTime(d));
-  } else if (force || now - progAt > 900) { progAt = now; $('pprogFill').style.transform = `scaleX(${frac.toFixed(4)})`; }   // 휴대폰 미니 플레이어 선: 1초에 한 번
+  } else if (!$('pbar').inert && (force || now - progAt > 900)) { progAt = now; $('pprogFill').style.transform = `scaleX(${frac.toFixed(4)})`; }   // 휴대폰 미니 플레이어 선: 1초에 한 번
   if (PL.open && !P.pDragging) {
     if (+pSeek.value !== v) pSeek.value = v;
     WAVE.to(frac); setText($('pCur'), fmtTime(cur)); setText($('pDur'), fmtTime(d));
@@ -2324,12 +2324,23 @@ function sheetGo(to, v = 0) {
   const run = SHEET.run = springRun([[plBox, sheetFrame], [SHEET.geo.art ? plArt : null, artFrame]], from, to, v, { omega: 15 });
   run.finished.then(ok => { if (!ok || SHEET.run !== run) return; SHEET.run = null; run.cancel(); sheetRest(); });
 }
-/** 움직임이 끝난 뒤: 열렸으면 뒤 화면을 쉬게 하고(그리지 않음), 닫혔으면 재생 화면을 뺌 */
+/** 재생 화면이 다 덮은 동안 밑에 깔린 화면: 눌리지도 낭독되지도 않게만 하고(inert), 그려 둔 그림은 그대로 둔다.
+    덮인 곳은 합성기가 알아서 건너뛰므로 힘이 들지 않는데, 숨겼다가(visibility) 닫는 순간 도로 보이게 하면 화면 하나를 통째로 다시 그리느라 첫 장면이 늦는다 (1.3.2 까지) */
+const UNDER = [$('side'), $('main'), $('bnav'), $('pbar')];
+function cover(on) {
+  document.body.classList.toggle('pl-open', on);
+  UNDER.forEach((n, i) => {
+    n.inert = on && (i < 2 || narrow());                 // PC 는 재생 막대가 그대로 보임
+    if (!('inert' in HTMLElement.prototype)) { if (n.inert) n.setAttribute('aria-hidden', 'true'); else n.removeAttribute('aria-hidden'); }      // 크롬 101 이하
+  });
+  if (!on) updateTimeUI(true);                           // 덮인 동안 쉰 미니 플레이어의 진행 선
+}
+/** 움직임이 끝난 뒤: 열렸으면 밑의 화면을 쉬게 하고, 닫혔으면 재생 화면을 뺌 */
 function sheetRest() {
   document.documentElement.classList.remove('sheeting');
   plBox.style.transform = plBox.style.opacity = plArt.style.transform = '';
   SHEET.q = PL.open ? 1 : 0;
-  document.body.classList.toggle('pl-open', PL.open);
+  cover(PL.open);
   if (!PL.open) { plBox.hidden = true; plBox.classList.remove('show'); hostLyrics(); }
 }
 /** 열기 준비 (내용 채우기). 움직임은 부르는 쪽이 정함 */
@@ -2350,12 +2361,12 @@ function openPlayer(tab) {
   if (reduced() || !uiOn()) { sheetRest(); return; }
   if (narrow()) { if (!back) { sheetMeasure(); SHEET.q = 0; } sheetGo(1); return; }
   animate(plBox, [{ opacity: 0, transform: 'translateY(18px)' }, { opacity: 1, transform: 'none' }], { duration: 240, easing: EASE.out });
-  PL.timer = setTimeout(() => { if (PL.open) document.body.classList.add('pl-open'); }, 250);        // 다 올라온 뒤에 뒤 화면을 쉬게 함
+  PL.timer = setTimeout(() => { if (PL.open) cover(true); }, 250);        // 다 올라온 뒤에
 }
 function closePlayer(v = 0) {
   if (!PL.open) return;
   PL.open = false;
-  document.body.classList.remove('pl-open');
+  cover(false);
   clearTimeout(PL.timer);
   setIcon($('btnExpand'), 'up'); $('btnExpand').title = '재생 화면';
   backState(); pushPip();
@@ -2519,7 +2530,7 @@ function skip(dir, dx = 0) {
         if (reduced()) return;
         if (SHEET.run) { SHEET.q = SHEET.run.stop().q; SHEET.run = null; }
         if (g.from === 'mini') { playerPrep(null); if (pair()) setPlayerTab('queue'); sheetMeasure(); }
-        else { document.body.classList.remove('pl-open'); sheetMeasure(); }
+        else { cover(false); sheetMeasure(); }
         document.documentElement.classList.add('sheeting');
         g.q0 = g.from === 'mini' ? 0 : 1; g.y = t.clientY; sheetSet(g.q0);
         return;
@@ -3615,6 +3626,7 @@ function onLayout() {
   if (PL.open) setPlayerTab(n && !p && PL.tab === 'queue' ? null : PL.tab);
   hostLyrics(); renderTopbar(); updateTimeUI(true); onScroll();
   if (NAV.view === 'list') { measureList(); scheduleRows(); }
+  if (document.body.classList.contains('pl-open')) cover(true);
   sizeAllViz(); navInd();
   startViz();
 }
@@ -3953,7 +3965,7 @@ window.__ullimBackStart = () => {
     if (n) PREV = { kind: 'pop', set: p => { n.style.transform = `scale(${1 - p * 0.08})`; n.style.opacity = String(1 - p * 0.3); }, reset: () => { n.style.transform = n.style.opacity = ''; } };
   } else if (PL.open && !(narrow() && !pair() && PL.tab)) {
     if (!narrow() || SHEET.run) return;
-    document.body.classList.remove('pl-open'); sheetMeasure(); document.documentElement.classList.add('sheeting');
+    cover(false); sheetMeasure(); document.documentElement.classList.add('sheeting');
     PREV = { kind: 'player', set: p => sheetSet(1 - p * 0.2), reset: () => { if (PL.open && !SHEET.run) sheetGo(1); } };
   } else if (PL.open) {
     const n = $('pPanel');

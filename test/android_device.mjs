@@ -136,20 +136,27 @@ const black = () => {
     return b.length > 1e6;
   } catch (e) { return false; }
 };
+/** 잠금 화면이 떠 있는지 · 화면이 잠들었는지 */
+const locked = () => /KeyguardShowing=true/.test(sh('dumpsys activity activities'));
+const asleep = () => /\bmWakefulness=(?:Asleep|Dozing)/.test(sh('dumpsys power'));
+/** 화면을 켜고 잠금을 풂. 시스템이 '잠금 풀기'를 흘려들을 때가 있는데, 그대로 두면 잠금 화면이 10초 뒤 도로 꺼져 그 뒤의 시험이 모두 틀린 것으로 나옴 → 풀렸는지 보고 손으로 밀어서라도 */
 const wake = async () => {
+  const [w, h] = sh('wm size').match(/(\d+)x(\d+)(?!.*\dx\d)/s).slice(1).map(Number), saw = [];
+  const ok = last => { const v = [asleep(), locked(), black()]; saw.push(v.map(Number).join('')); return !v[0] && !v[2] && (!v[1] || last); };
   for (let k = 0; k < 4; k++) {
     sh('input keyevent KEYCODE_WAKEUP'); sh('wm dismiss-keyguard'); await sleep(900);
-    if (!black()) return;
-    await sleep(2000); if (!black()) return;                  // 천천히 켜지는 중
+    for (let n = 0; n < 2 && locked(); n++) { sh(`input swipe ${w >> 1} ${Math.round(h * 0.8)} ${w >> 1} ${Math.round(h * 0.25)} 250`); await sleep(1500); }
+    let y = ok(); if (!y) { await sleep(2000); y = ok(k > 1); }      // 천천히 켜지는 중
+    if (y) { if (saw.length > 1) (result.info.wake ||= {})[result.step || 'start'] = saw; return; }
     sh('input keyevent KEYCODE_SLEEP'); await sleep(1500);
   }
   // 안드로이드 17 그림에서 가끔: 화면을 껐다 켜면 에뮬레이터가 그림판을 잃어(bad color buffer handle) 다시는 그리지 못함 → 새로 켜서 다시 (android-test.yml)
-  console.log('가상 기기의 화면이 돌아오지 않음 (에뮬레이터 문제)'); process.exit(3);
+  console.log('가상 기기의 화면이 돌아오지 않음 (에뮬레이터 문제) — 잠듦 · 잠김 · 까맘:', saw.join(' ')); process.exit(3);
 };
 
 async function install(apk) {
   sh(`am force-stop ${PKG}`);
-  try { adb('uninstall', PKG); } catch (e) { /* 처음 */ }
+  try { adb('uninstall', PKG); await sleep(2500); } catch (e) { /* 처음 */ }      // 곧바로 다시 깔아 켜면, 시스템이 옛 앱의 할 일을 뒤늦게 치우다 새 앱까지 끔
   adb('install', '-r', apk);
   for (const p of ['READ_MEDIA_AUDIO', 'POST_NOTIFICATIONS', 'READ_EXTERNAL_STORAGE']) sh(`pm grant ${PKG} android.permission.${p}`);
 }
@@ -355,7 +362,7 @@ const T = {
       await install(apk); await launch(); let p = await Page.open(); await songs(p); await p.ev('__ullim.playIndex(0)'); await sleep(6000);
       const r = result.info.compare[name] = {}, seek = at => p.ev(`(() => { const a = __ullim.engine.deck.a; a.currentTime = ${at} < 0 ? a.duration + ${at} : ${at}; })()`);      // 재는 동안 곡이 바뀌지 않게 (곡이 바뀔 때의 일은 change 로 따로)
       await p.ev("__ullim.go('home')"); await seek(2); await sleep(3000); r.home = await load();
-      await p.ev('__ullim.openPlayer()'); await seek(2); await sleep(3000); r.player = await load();
+      r.first = await sheet(p, true); await seek(2); await sleep(3000); r.player = await load();      // first: 앱을 켜고 처음 열 때
       sh('settings put system accelerometer_rotation 0'); await watch(p); sh('settings put system user_rotation 1'); await sleep(5000); r.turn = await seen(p); sh('settings put system user_rotation 0'); await sleep(2500);
       await p.ev('__ullim.closePlayer()'); await sleep(1500);
       const mv = { open: [], close: [] }, mid = l => Object.fromEntries(Object.keys(l[0]).map(k => [k, l.map(x => x[k]).sort((a, b) => a - b)[l.length >> 1]]));
@@ -387,6 +394,7 @@ console.log(`안드로이드 ${result.release} (API ${SDK}) · WebView ${result.
 for (const [k, f] of Object.entries(T)) {
   if (ONLY.length && !ONLY.includes(k) && k !== 'boot') continue;
   const t = Date.now(); console.log(`[${k}]`);
+  result.step = k; if (ctx.p) await wake();                   // 앞 갈래가 화면을 껐다 켰을 때: 켜져 있고 풀려 있는지 먼저
   try { await f(ctx); } catch (e) { check(k + '_ran', false, String(e.stack || e).slice(0, 700)); shot('fail-' + k); try { await wake(); await launch(); ctx.p && ctx.p.close(); ctx.p = await Page.open(15000); } catch (x) { /* 다음 것으로 */ } }
   const cr = crashes(); if (cr) { check(k + '_no_crash', false, cr); sh('logcat -b crash -c'); }
   if (ctx.p && ctx.p.errs.length) { check(k + '_no_js_errors', false, ctx.p.errs.slice(0, 3)); ctx.p.errs = []; }
