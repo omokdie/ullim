@@ -900,7 +900,7 @@ function beat() {
   if (!PG.state || !uiOn() || isSaving() || reduced()) { stopBeat(); return; }
   BEAT.n = (BEAT.n + 1) % 4;
   const soft = PL.open && narrow() && performance.now() - BEAT.touch < 6000;
-  for (const g of document.querySelectorAll('.pg.on')) { if (!g.offsetParent || g.closest('[inert]')) continue; g.classList.toggle('soft', soft); g.dataset.b = BEAT.n; }
+  for (const g of document.querySelectorAll('.pg.on')) { if (!g.offsetParent || g.matches('[aria-hidden] .pg')) continue; g.classList.toggle('soft', soft); g.dataset.b = BEAT.n; }
   BEAT.t = setTimeout(beat, 400);
 }
 function startBeat() { if (!BEAT.t) { BEAT.n = 3; beat(); } }
@@ -967,7 +967,7 @@ function updateTimeUI(force) {
     // 유리 막대 안의 것이 바뀔 때마다 유리(흐림 · 굴절)를 다시 그려야 함 → 막대는 눈에 보일 만큼(1px ≈ 2/1000) 갔을 때, 글자는 초가 바뀔 때만
     if (!P.dragging) { if (force || Math.abs(+seek.value - v) >= 2) { seek.value = v; paintRange(seek); } setText($('cur'), fmtTime(cur)); }
     setText($('dur'), fmtTime(d));
-  } else if (!$('pbar').inert && (force || now - progAt > 900)) { progAt = now; $('pprogFill').style.transform = `scaleX(${frac.toFixed(4)})`; }   // 휴대폰 미니 플레이어 선: 1초에 한 번
+  } else if (!$('pbar').hasAttribute('aria-hidden') && (force || now - progAt > 900)) { progAt = now; $('pprogFill').style.transform = `scaleX(${frac.toFixed(4)})`; }   // 휴대폰 미니 플레이어 선: 1초에 한 번
   if (PL.open && !P.pDragging) {
     if (+pSeek.value !== v) pSeek.value = v;
     WAVE.to(frac); setText($('pCur'), fmtTime(cur)); setText($('pDur'), fmtTime(d));
@@ -2324,17 +2324,20 @@ function sheetGo(to, v = 0) {
   const run = SHEET.run = springRun([[plBox, sheetFrame], [SHEET.geo.art ? plArt : null, artFrame]], from, to, v, { omega: 15 });
   run.finished.then(ok => { if (!ok || SHEET.run !== run) return; SHEET.run = null; run.cancel(); sheetRest(); });
 }
-/** 재생 화면이 다 덮은 동안 밑에 깔린 화면: 눌리지도 낭독되지도 않게만 하고(inert), 그려 둔 그림은 그대로 둔다.
-    덮인 곳은 합성기가 알아서 건너뛰므로 힘이 들지 않는데, 숨겼다가(visibility) 닫는 순간 도로 보이게 하면 화면 하나를 통째로 다시 그리느라 첫 장면이 늦는다 (1.3.2 까지) */
+/** 재생 화면이 다 덮은 동안 밑에 깔린 화면: 그려 둔 그림은 그대로 두고, 낭독과 Tab 만 막는다 (손가락은 위의 재생 화면이 막고 있음).
+    숨기거나(visibility, 1.3.2 까지) inert 를 달면 안의 스크롤 상자가 '밀 수 없는 것'이 되어 크롬이 층을 다시 나누고 온 화면을 새로 그린다: 다 열린 때와, 하필 닫히기 시작하는 첫 장면에.
+    그래서 inert 는 Tab 을 누른 때에만 단다 (글쇠로 다니는 사람에게만, 움직이지 않을 때) */
 const UNDER = [$('side'), $('main'), $('bnav'), $('pbar')];
 function cover(on) {
   document.body.classList.toggle('pl-open', on);
   UNDER.forEach((n, i) => {
-    n.inert = on && (i < 2 || narrow());                 // PC 는 재생 막대가 그대로 보임
-    if (!('inert' in HTMLElement.prototype)) { if (n.inert) n.setAttribute('aria-hidden', 'true'); else n.removeAttribute('aria-hidden'); }      // 크롬 101 이하
+    if (!on || (i > 1 && !narrow())) { n.removeAttribute('aria-hidden'); n.inert = false; return; }      // PC 는 재생 막대가 그대로 보임
+    n.setAttribute('aria-hidden', 'true');
+    if (n.contains(document.activeElement)) document.activeElement.blur();
   });
   if (!on) updateTimeUI(true);                           // 덮인 동안 쉰 미니 플레이어의 진행 선
 }
+document.addEventListener('keydown', e => { if (e.key === 'Tab') for (const n of UNDER) n.inert = n.hasAttribute('aria-hidden'); }, true);
 /** 움직임이 끝난 뒤: 열렸으면 밑의 화면을 쉬게 하고, 닫혔으면 재생 화면을 뺌 */
 function sheetRest() {
   document.documentElement.classList.remove('sheeting');
@@ -3604,6 +3607,9 @@ function applyTint() {
 }
 function applyTheme() {
   const theme = isDark() ? 'dark' : 'light', root = document.documentElement;
+  if (root.dataset.theme && root.dataset.theme !== theme) {      // 색이 모두 바뀌는 순간: 하나씩 물들이면 0.2초 동안 장면마다 온 화면을 다시 그리므로 한 번에
+    root.classList.add('swap'); requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove('swap')));
+  }
   root.dataset.theme = theme; vizColor = '';
   applyAccent(); applyTint();
   const logo = theme === 'dark' ? 'img/icon-dark.png' : 'img/icon.png';     // 로고 바탕: 밝은 화면 흰색 · 어두운 화면 검정
