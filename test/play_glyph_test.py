@@ -17,7 +17,7 @@ def check(name, ok, info=''):
 STATE = '''() => [...document.querySelectorAll('.pg')].map(g => ({
   id: g.parentNode.id, t: +g.__t.toFixed(3), ul: g.classList.contains('ul'), on: g.classList.contains('on'),
   label: g.parentNode.getAttribute('aria-label'),
-  w1: getComputedStyle(g.querySelector('.pgw.w1')).opacity, anim: getComputedStyle(g.querySelector('.w1 svg')).animationName,
+  w1: getComputedStyle(g.querySelector('.pgw.w1')).opacity, beat: g.dataset.b,
   layer: getComputedStyle(g.querySelector('.w1 svg')).willChange }))'''
 
 with sync_playwright() as p:
@@ -26,6 +26,7 @@ with sync_playwright() as p:
     logs = []
     pg.on('console', lambda m: logs.append(f'{m.type}: {m.text}') if m.type in ('error',) else None)
     pg.on('pageerror', lambda e: logs.append(f'PAGEERROR: {e}'))
+    pg.add_init_script("{ const b = new EventTarget(); b.charging = true; b.level = .9; navigator.getBattery = async () => b; window.__bat = b; }")
     pg.goto(BASE)
     pg.wait_for_function('window.__ullim && window.__ullim.engine')
     s0 = pg.evaluate(STATE)
@@ -38,7 +39,11 @@ with sync_playwright() as p:
     s1 = pg.evaluate(STATE)
     check('playing_ullim', all(g['t'] == 1 and g['ul'] and g['on'] for g in s1), s1)
     check('waves_visible', all(float(g['w1']) > 0.95 for g in s1), s1)
-    check('waves_animate', all(g['anim'] == 'pgIn' for g in s1), s1)
+    # 물결의 박자: 0.4초마다 한 칸 (안쪽 → 두 겹 → 바깥 → 쉼), 끝없이 도는 CSS 애니메이션은 없음 (화면 주사율로 깨어 있지 않게)
+    beats = []
+    for _ in range(12): beats.append(pg.evaluate("document.querySelector('#btnPlay .pg').dataset.b")); time.sleep(0.15)
+    check('waves_beat', set(beats) >= {'0', '1', '2', '3'}, beats)
+    check('no_endless_animation', pg.evaluate("document.getAnimations().filter(a => a.effect.getTiming().iterations === Infinity).length") == 0)
     check('label_pause', all(g['label'] == '일시정지' for g in s1), s1)
     R['mid_t'] = [g['t'] for g in mid]
     # 멈춤 → 세모 (모양이 서서히 바뀌는지: 중간 값을 거침)
@@ -58,9 +63,10 @@ with sync_playwright() as p:
     check('rapid_toggle_consistent', all(g['t'] == (1 if playing else 0) and g['on'] == playing for g in s3), (playing, s3))
     if not playing: pg.click('#btnPlay'); time.sleep(0.8)
     # 배터리 절약: 물결 멈춤
-    pg.evaluate("document.documentElement.classList.add('saving')"); time.sleep(0.1)
-    check('saving_stops', pg.evaluate("getComputedStyle(document.querySelector('#btnPlay .w1 svg')).animationName") == 'none')
-    pg.evaluate("document.documentElement.classList.remove('saving')")
+    pg.evaluate("__bat.charging = false; __bat.level = .1; __bat.dispatchEvent(new Event('levelchange'))"); time.sleep(0.6)
+    check('saving_stops', pg.evaluate("document.documentElement.classList.contains('saving') && !document.querySelector('.pg[data-b]')"))
+    pg.evaluate("__bat.charging = true; __bat.level = .9; __bat.dispatchEvent(new Event('chargingchange'))"); time.sleep(0.6)
+    check('saving_over_resumes', pg.evaluate("!!document.querySelector('#btnPlay .pg[data-b]')"))
 
     # 밝은/어두운 화면 로고
     for th in ('light', 'dark'):

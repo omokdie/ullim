@@ -1,0 +1,251 @@
+"""새 화면(1.4.0) 시험: 재생 화면 손짓 · 뒤로 가기 미리 보기 · 떠 있는 작은 창 · 수면 타이머 · 안드로이드 17 / One UI 9 연결 · 화면 크기별 배치.
+  python3 test/server.py . 8766 &   python3 test/ui_motion_test.py [port]"""
+import json, os, sys, time
+from playwright.sync_api import sync_playwright
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PORT = sys.argv[1] if len(sys.argv) > 1 else '8766'
+M = os.path.join(ROOT, 'test', 'media') + '/'
+SONGS = [dict(key=M + f, name=f, title=t, artist='가수 ' + t[-1], album='앨범', duration=24, tagged=True, genre='발라드')
+         for f, t in (('song.flac', '첫째 곡 A'), ('song_cbr_v23.mp3', '둘째 곡 B'), ('song.m4a', '셋째 곡 C'), ('song.opus', '넷째 곡 D'), ('song_vbr_v24.mp3', '다섯째 곡 E'))]
+LRC = '\n'.join(f'[00:{i * 2:02d}.00]가사 줄 {i + 1}' for i in range(12))
+FAKE = open(os.path.join(ROOT, 'test', 'fake_android.js'), encoding='utf8').read()
+bad, n_ok = [], 0
+
+
+def check(name, ok, info=''):
+    global n_ok
+    if ok: n_ok += 1
+    else: bad.append(name); print('  ✗', name, info, flush=True)
+
+
+def launch(p):
+    exe = '/opt/pw-browsers/chromium'
+    return p.chromium.launch(args=['--autoplay-policy=no-user-gesture-required'], **({'executable_path': exe} if os.path.exists(exe) else {}))
+
+
+def page(b, w, h, *, phone=True, scale=1, pre='', reduced=False):
+    ctx = b.new_context(viewport={'width': w, 'height': h}, is_mobile=phone, has_touch=phone, device_scale_factor=scale, color_scheme='dark', bypass_csp=True, reduced_motion='reduce' if reduced else 'no-preference')
+    if phone: ctx.add_init_script(pre + '\n' + FAKE)
+    pg = ctx.new_page(); pg.errs = []
+    pg.on('pageerror', lambda e: pg.errs.append(str(e)))
+    pg.on('console', lambda m: pg.errs.append(m.text) if m.type == 'error' and 'ERR_' not in m.text and 'Failed to load' not in m.text else None)
+    pg.route('**/media?u=*', lambda r: r.continue_(url=r.request.url.replace('/media?u=', '/media?p=')))
+    hdr = {'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json'}
+    pg.route('**/lrclib.net/**', lambda r: r.fulfill(status=200, headers=hdr, body=json.dumps({'id': 1, 'trackName': 'x', 'artistName': 'y', 'albumName': '', 'duration': 24, 'instrumental': False, 'plainLyrics': '…', 'syncedLyrics': LRC}) if '/get' in r.request.url else '[]'))
+    pg.route('**/raw.githubusercontent.com/**', lambda r: r.fulfill(status=200, headers=hdr, body='{}'))
+    pg.goto(f'http://127.0.0.1:{PORT}/web/index.html')
+    pg.wait_for_function('window.__ullim && window.__ullim.engine')
+    songs = SONGS if phone else [dict(s, key='/media?p=' + s['key']) for s in SONGS]
+    pg.evaluate(f'__ullim.addItems({json.dumps(songs)}, {{ play: false }})')
+    pg.evaluate('__ullim.playIndex(1)'); pg.wait_for_function('!__ullim.engine.deck.a.paused'); time.sleep(.5)
+    return pg, ctx.new_cdp_session(pg)
+
+
+def drag(cdp, x0, y0, x1, y1, ms=160, hold=0, up=True):
+    n = max(4, int(ms / 12)); t0 = time.time()
+    cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': x0, 'y': y0}]})
+    for i in range(1, n + 1):
+        w = t0 + ms / 1000 * i / n - time.time()
+        if w > 0: time.sleep(w)
+        cdp.send('Input.dispatchTouchEvent', {'type': 'touchMove', 'touchPoints': [{'x': x0 + (x1 - x0) * i / n, 'y': y0 + (y1 - y0) * i / n}]})
+    if hold: time.sleep(hold)
+    if up: cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
+
+
+def settle(pg): pg.wait_for_function("!document.documentElement.classList.contains('sheeting')", timeout=4000); time.sleep(.08)
+
+
+def gestures(b):
+    pg, cdp = page(b, 412, 915)
+    ev = pg.evaluate
+    mid = lambda s: ev(f"(() => {{ const r = document.querySelector('{s}').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }})()")
+    # 미니 플레이어를 위로 → 손가락을 따라오다가 열림
+    x, y = mid('#pinfo')
+    drag(cdp, x, y, x, y - 330, 180, up=False)
+    q = ev("(() => { const m = new DOMMatrix(getComputedStyle(document.getElementById('player')).transform); return m.m42; })()")
+    check('sheet_follows_finger', 80 < q < 760, q)
+    check('sheet_opaque_while_dragging', ev("getComputedStyle(document.getElementById('player')).visibility") == 'visible')
+    cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []}); settle(pg)
+    check('swipe_up_opens', ev('__ullim.PL.open && document.body.classList.contains("pl-open")'))
+    check('sheet_rests_clean', ev("['transform', 'opacity'].every(k => !document.getElementById('player').style[k]) && !document.getElementById('pArt').style.transform"))
+    # 조금만 내렸다 놓으면 되돌아감, 빠르게 튕기면 닫힘
+    ax, ay = mid('#pArt')
+    drag(cdp, ax, ay, ax, ay + 90, 500, hold=.12); settle(pg)
+    check('small_pull_stays_open', ev('__ullim.PL.open'))
+    drag(cdp, ax, ay, ax, ay + 170, 110); settle(pg)
+    check('flick_down_closes', ev('!__ullim.PL.open && document.getElementById("player").hidden'))
+    # 미니 플레이어를 옆으로 → 다음 곡 · 이전 곡
+    i0 = ev('__ullim.P.index'); drag(cdp, x + 60, y, x - 120, y, 130); time.sleep(.5)
+    check('mini_swipe_next', ev('__ullim.P.index') == (i0 + 1) % 5, ev('__ullim.P.index'))
+    drag(cdp, x - 60, y, x + 120, y, 130); time.sleep(.5)
+    check('mini_swipe_prev', ev('__ullim.P.index') == i0, ev('__ullim.P.index'))
+    check('mini_swipe_resets', ev("!document.getElementById('pinfo').style.transform"))
+    # 재생 화면의 그림을 옆으로
+    ev('__ullim.openPlayer()'); settle(pg)
+    drag(cdp, ax + 100, ay, ax - 90, ay, 130); time.sleep(.7)
+    check('art_swipe_next', ev('__ullim.P.index') == (i0 + 1) % 5, ev('__ullim.P.index'))
+    check('art_ghost_removed', ev("document.querySelectorAll('.pl-art').length") == 1)
+    drag(cdp, ax + 20, ay, ax - 10, ay, 200, hold=.1); time.sleep(.5)
+    check('tiny_swipe_ignored', ev('__ullim.P.index') == (i0 + 1) % 5)
+    # 막대를 끌어 위치 옮기기는 화면을 내리지 않음
+    sx, sy = mid('.wseek'); drag(cdp, sx, sy, sx + 90, sy + 60, 200); time.sleep(.3)
+    check('seek_drag_keeps_player', ev('__ullim.PL.open'))
+    check('seek_drag_moves', ev('__ullim.engine.deck.a.currentTime') > 13, ev('__ullim.engine.deck.a.currentTime'))
+    # 움직이는 도중에 되돌리기 (닫는 중에 다시 열기)
+    ev('__ullim.closePlayer()'); time.sleep(.09); ev('__ullim.openPlayer()'); settle(pg)
+    check('reopen_mid_close', ev('__ullim.PL.open && !document.getElementById("player").hidden && document.body.classList.contains("pl-open")'))
+    ev('__ullim.openPlayer(); __ullim.closePlayer()'); settle(pg)
+    check('close_mid_open', ev('!__ullim.PL.open && document.getElementById("player").hidden && !document.body.classList.contains("pl-open")'))
+    # 옆으로 밀어 탭 넘기기 · 아래 메뉴 표시
+    ev("__ullim.go('fx')"); time.sleep(.5); drag(cdp, 330, 500, 90, 500, 150); time.sleep(.6)
+    check('tab_swipe', ev('__ullim.NAV.view') == 'eq', ev('__ullim.NAV.view'))
+    ind = ev("(() => { const a = document.getElementById('navInd').getBoundingClientRect(), b = document.querySelector('.bnav button[data-go=eq]').getBoundingClientRect(); return Math.abs(a.left + a.width / 2 - b.left - b.width / 2); })()")
+    check('nav_indicator_moves', ind < 3, ind)
+    check('no_errors', not pg.errs, pg.errs[:3])
+    pg.context.close()
+
+
+def back_preview(b):
+    pg, cdp = page(b, 412, 915)
+    ev = pg.evaluate
+    ev('__ullim.showPlaylist(__ullim.pls[0])'); time.sleep(.5)
+    check('back_state_list', ev('window.__back') is True)
+    ev('__ullimBackStart()')
+    for i in range(1, 9): ev(f'__ullimBackProgress({i / 10})'); time.sleep(.012)
+    moved = ev("getComputedStyle(document.querySelector('#viewList')).transform + '|' + getComputedStyle(document.querySelector('.scroller')).transform + '|' + getComputedStyle(document.querySelector('.main')).transform")
+    check('back_preview_moves_view', any(x not in ('none', '') for x in moved.split('|')), moved)
+    ev('__ullimBackCancel()'); time.sleep(.5)
+    check('back_cancel_stays', ev('__ullim.NAV.view') == 'list')
+    check('back_cancel_clean', ev("['#viewList', '.scroller', '.main'].every(s => { const t = getComputedStyle(document.querySelector(s)).transform; return t === 'none' || t === 'matrix(1, 0, 0, 1, 0, 0)'; })"))
+    ev('__ullimBackStart(); __ullimBackProgress(.5)'); r = ev('__ullimBack()'); time.sleep(.6)
+    check('back_commit', r and ev('__ullim.NAV.view') == 'home', ev('__ullim.NAV.view'))
+    check('back_state_home', ev('window.__back') is False)
+    ev('__ullim.openPlayer()'); settle(pg)
+    check('back_state_player', ev('window.__back') is True)
+    ev('__ullimBackStart(); __ullimBackProgress(.6)')
+    ty = ev("new DOMMatrix(getComputedStyle(document.getElementById('player')).transform).m42")
+    check('player_preview_sinks', ty > 4, ty)
+    ev('__ullimBackCancel()'); settle(pg)
+    check('player_preview_cancel', ev('__ullim.PL.open && !document.getElementById("player").style.transform'))
+    ev('__ullimBackStart(); __ullimBackProgress(.6); __ullimBack()'); settle(pg)
+    check('player_preview_commit', ev('!__ullim.PL.open && document.getElementById("player").hidden'))
+    # 메뉴 · 대화상자도 뒤로 가기로
+    ev("document.querySelector('#btnAdd, #plAdd, .topbar button[title]').click()"); time.sleep(.3)
+    if ev("!!document.querySelector('.menu')"):
+        check('back_state_menu', ev('window.__back') is True)
+        ev('__ullimBack()'); time.sleep(.3); check('back_closes_menu', not ev("!!document.querySelector('.menu')"))
+    check('back_exits_home', ev('__ullimBack()') is False)
+    check('back_no_errors', not pg.errs, pg.errs[:3])
+    pg.context.close()
+
+
+def pip_and_sleep(b):
+    pg, cdp = page(b, 412, 915, pre="window.__fakeInsets = { t: 44, r: 0, b: 20, l: 0 };")
+    ev = pg.evaluate
+    check('insets_used', ev("getComputedStyle(document.documentElement).getPropertyValue('--sat').trim()") == '44px')
+    ev('__ullimInsets(0, 0, 0, 60)'); check('insets_change', ev("getComputedStyle(document.documentElement).getPropertyValue('--sal').trim()") == '60px')
+    ev('__ullimInsets(44, 0, 20, 0)')
+    ev("__ullim.openPlayer('lyr')"); settle(pg); pg.wait_for_function("document.querySelectorAll('#lyBody .ly').length > 5", timeout=6000)
+    ev("__ullimCommand('seek', '5000')"); time.sleep(.5)
+    check('lyric_line', ev("(document.querySelector('.ly.on') || {}).textContent") == '가사 줄 3', ev("(document.querySelector('.ly.on') || {}).textContent"))
+    pg.set_viewport_size({'width': 300, 'height': 169}); ev('__ullimPip(true)'); time.sleep(.5)
+    check('pip_shows_lyrics', ev("document.getElementById('pipL1').textContent").startswith('가사 줄'), ev("document.getElementById('pipL1').textContent"))
+    check('pip_hides_app', ev("getComputedStyle(document.querySelector('.app')).display") == 'none')
+    a = ev("document.getElementById('pipL1').textContent"); time.sleep(2.3)
+    check('pip_lyrics_advance', ev("document.getElementById('pipL1').textContent") != a)
+    check('pip_text_fits', ev("(() => { const a = document.getElementById('pipL2').getBoundingClientRect(), b = document.getElementById('pipS').getBoundingClientRect(); return a.bottom <= b.top + 1 && b.bottom <= innerHeight; })()"))
+    pg.set_viewport_size({'width': 412, 'height': 915}); ev('__ullimPip(false)'); time.sleep(.5)
+    check('pip_restores', ev("getComputedStyle(document.querySelector('.app')).display") != 'none' and ev('__ullim.PL.open'))
+    # 수면 타이머: 15분 → 알림에 시각을 보냄, 더하기, 이 곡까지, 끄기
+    sleeps = lambda: ev("__bridge.filter(x => x[0] === 'sleep').map(x => x[1])")
+    ev("__ullimCommand('sleepAdd', '15')"); time.sleep(.2); s = sleeps()[-1]
+    check('sleep_add', s.get('at') and 14 * 60000 < s['at'] - time.time() * 1000 < 16 * 60000, s)
+    ev("__ullimCommand('sleepAdd', '15')"); time.sleep(.2); s = sleeps()[-1]
+    check('sleep_add_more', 29 * 60000 < s['at'] - time.time() * 1000 < 31 * 60000, s)
+    ev("__ullimCommand('sleepOff')"); time.sleep(.2)
+    check('sleep_off', not sleeps()[-1].get('at') and not sleeps()[-1].get('end'), sleeps()[-1])
+    ev("__ullimCommand('sleepEnd')"); time.sleep(.2)
+    check('sleep_end', sleeps()[-1].get('end') is True, sleeps()[-1])
+    ev("__ullimCommand('seek', '23000')"); pg.wait_for_function('__ullim.engine.deck.a.paused', timeout=6000)
+    check('sleep_end_stops_after_song', ev('__ullim.engine.deck.a.paused'))
+    time.sleep(.3); check('sleep_end_cleared', not sleeps()[-1].get('end'), sleeps()[-1])
+    check('pip_no_errors', not pg.errs, pg.errs[:3])
+    pg.context.close()
+
+
+def remote(b):
+    """위젯 · 빠른 설정 버튼 · 바로 가기에서 오는 명령, 위젯에 보내는 상태"""
+    pg, cdp = page(b, 412, 915)
+    ev = pg.evaluate
+    st = lambda: ev("(__bridge.filter(x => x[0] === 'widgets').pop() || [])[1]")
+    time.sleep(.9); s = st()
+    check('widget_state', s and s.get('fxOn') is True and len(s.get('presets', [])) >= 6, s)
+    ev("__ullimCommand('fx')"); time.sleep(.3)
+    check('cmd_fx_off', ev('__ullim.S.fxOn') is False and st()['fxOn'] is False)
+    ev("__ullimCommand('fx', 'on')"); time.sleep(.2); check('cmd_fx_on', ev('__ullim.S.fxOn') is True)
+    pid = s['presets'][1]['id']; ev(f"__ullimCommand('preset', '{pid}')"); time.sleep(.7)
+    check('cmd_preset', ev('__ullim.S.preset') == pid and st()['preset'] == pid, (ev('__ullim.S.preset'), st()))
+    ev("__ullimCommand('pause')"); time.sleep(.2); ev("__ullimCommand('resume')"); time.sleep(.5)
+    check('cmd_resume', not ev('__ullim.engine.deck.a.paused'))
+    ev("__ullimCommand('shuffleAll')"); time.sleep(.6)
+    check('cmd_shuffle_all', ev('__ullim.S.shuffle') is True and not ev('__ullim.engine.deck.a.paused'))
+    ev("__ullimCommand('open', 'fx')"); time.sleep(.5); check('cmd_open_fx', ev('__ullim.NAV.view') == 'fx')
+    ev("__ullimCommand('open', 'player')"); settle(pg); check('cmd_open_player', ev('__ullim.PL.open'))
+    ev("__ullimCommand('open', 'recent')"); time.sleep(.7); check('cmd_open_recent', ev('__ullim.NAV.view') == (ev('__ullim.recentPl().tracks.length') and 'list' or 'home') and not ev('__ullim.PL.open'), ev('__ullim.NAV.view'))
+    # 색: 시스템 색 · 스포이트
+    ev("__ullim.S.accent = 'system'; __ullim.applyTheme()"); c = ev("getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()")
+    ev("__ullimPalette('#d0503a')"); time.sleep(.1); c2 = ev("getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()")
+    check('system_color', c.startswith('#') and c2.startswith('#') and c != c2, (c, c2))
+    check('remote_no_errors', not pg.errs, pg.errs[:3])
+    pg.context.close()
+
+
+def layouts(b):
+    """화면 크기마다: 가로로 넘치지 않고, 재생 화면의 단추가 모두 화면 안에"""
+    for name, w, h in (('phone', 412, 915), ('small', 344, 720), ('fold', 820, 900), ('fold_land', 880, 700), ('land', 880, 400), ('flip_cover', 400, 370), ('popup', 380, 460), ('tablet', 1280, 800)):
+        pg, cdp = page(b, w, h)
+        ev = pg.evaluate
+        over = {}
+        for v in ('home', 'fx', 'eq', 'set'):
+            ev(f"__ullim.go('{v}')"); time.sleep(.32)
+            o = ev("(() => { const s = document.querySelector('.scroller'); return s.scrollWidth - s.clientWidth; })()")
+            if o > 1: over[v] = o
+        check(f'{name}_no_overflow', not over, over)
+        for tab in ('null', "'queue'", "'lyr'"):
+            ev(f'__ullim.openPlayer({tab})'); settle(pg); ev(f'__ullim.setPlayerTab({tab})'); time.sleep(.35)
+            out = ev("""[...document.querySelectorAll('.pl-ctrl button, .pl-tabs button, .pl-foot .rb, .pbar .play')].filter(n => n.offsetParent && getComputedStyle(n).visibility !== 'hidden').map(n => { const r = n.getBoundingClientRect(); return [n.id || n.title || n.textContent, r.left, r.top, r.right, r.bottom, r.width]; }).filter(r => r[1] < -1 || r[2] < -1 || r[3] > innerWidth + 1 || r[4] > innerHeight + 1 || r[5] < 20)""")
+            check(f'{name}_player_{tab}_fits', not out, out[:3])
+            hit = ev("""(() => { const p = [...document.querySelectorAll('.pl-ctrl .play, .pbar .play')].find(n => n.offsetParent && getComputedStyle(n).visibility !== 'hidden' && n.getBoundingClientRect().width > 20); if (!p) return 'none'; const r = p.getBoundingClientRect(); const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return p.contains(e); })()""")
+            check(f'{name}_player_{tab}_play_reachable', hit is True, hit)
+        ev('__ullim.closePlayer()'); settle(pg)
+        check(f'{name}_no_errors', not pg.errs, pg.errs[:3])
+        pg.context.close()
+
+
+def quiet(b):
+    """움직임 줄이기 설정 · 화면이 가려졌을 때 그림을 쉬는지"""
+    pg, cdp = page(b, 412, 915, reduced=True)
+    ev = pg.evaluate
+    ev('__ullim.openPlayer()'); time.sleep(.05)
+    check('reduced_opens_at_once', ev('__ullim.PL.open && document.body.classList.contains("pl-open") && !document.documentElement.classList.contains("sheeting")'))
+    ev('__ullim.closePlayer()'); time.sleep(.05); check('reduced_closes_at_once', ev('document.getElementById("player").hidden'))
+    ev("Object.defineProperty(document, 'hidden', { get: () => true, configurable: true }); document.dispatchEvent(new Event('visibilitychange'))"); time.sleep(.3)
+    n = ev("new Promise(r => { let n = 0; const o = CanvasRenderingContext2D.prototype.clearRect; CanvasRenderingContext2D.prototype.clearRect = function (...a) { n++; return o.apply(this, a); }; setTimeout(() => { CanvasRenderingContext2D.prototype.clearRect = o; r(n); }, 700); })")
+    check('hidden_draws_nothing', n == 0, n)
+    check('hidden_keeps_playing', not ev('__ullim.engine.deck.a.paused'))
+    ev("delete document.hidden; document.dispatchEvent(new Event('visibilitychange'))"); time.sleep(.2)
+    check('quiet_no_errors', not pg.errs, pg.errs[:3])
+    pg.context.close()
+
+
+PARTS = {f.__name__: f for f in (gestures, back_preview, pip_and_sleep, remote, layouts, quiet)}
+if __name__ == '__main__':
+    only = sys.argv[2:] or list(PARTS)
+    with sync_playwright() as p:
+        b = launch(p)
+        for k in only:
+            t = time.time(); PARTS[k](b); print(f'{k} {time.time() - t:.0f}s', flush=True)
+        b.close()
+    print('FAIL ' + ', '.join(bad) if bad else f'ui motion ok ({n_ok})')
+    sys.exit(1 if bad else 0)

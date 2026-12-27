@@ -22,6 +22,11 @@ contextBridge.exposeInMainWorld('ullimNative', {
   updateRestart: () => ipcRenderer.send('update-restart'),
   setTheme: (bg, light) => ipcRenderer.send('set-theme', String(bg || ''), !!light),
   trimMemory: () => ipcRenderer.send('trim-memory'),
+  // 창 상태 { off: 안 보임, front: 맨 앞 } · 미니 창 · 윈도우 강조 색
+  onWindow: cb => ipcRenderer.on('window', (_e, s) => cb(s)),
+  miniWindow: on => ipcRenderer.send('mini-window', !!on),
+  onMini: cb => ipcRenderer.on('mini', (_e, on) => cb(!!on)),
+  onAccent: cb => { ipcRenderer.on('accent', (_e, c) => cb(c)); ipcRenderer.invoke('accent').then(cb).catch(() => {}); },
   onCommand: cb => ipcRenderer.on('command', (_e, cmd, arg) => cb(cmd, arg)),
   onOpenFiles: cb => ipcRenderer.on('open-files', (_e, paths) => cb(paths)),
 });

@@ -15,9 +15,10 @@
 
 <div class="app" id="app" data-view="home">
   <!-- 넓은 화면: 왼쪽 메뉴 -->
-  <aside class="side glass lens" id="side">
+  <aside class="side" id="side">
     <div class="brand"><img src="img/icon.png" alt=""><b>울림</b></div>
-    <nav class="snav">
+    <nav class="snav" id="snav">
+      <i class="ind" id="sideInd" aria-hidden="true"></i>
       <button data-go="home"><span class="i" data-icon="home"></span><span>홈</span></button>
       <button data-go="fx"><span class="i" data-icon="fx"></span><span>음장 효과</span><span class="badge" id="fxBadge" hidden></span></button>
       <button data-go="eq"><span class="i" data-icon="eq"></span><span>이퀄라이저</span></button>
@@ -26,6 +27,8 @@
     </nav>
     <div class="side-h"><span>플레이리스트</span><button class="ib sm" id="sideNew" title="새 플레이리스트" aria-label="새 플레이리스트"></button></div>
     <div class="side-pls" id="sidePls"></div>
+    <!-- 스펙트럼: 유리 막대 위에 있으면 움직일 때마다 유리(흐림)를 다시 계산해야 해서, 뒤에 아무것도 지나가지 않는 왼쪽 메뉴 아래로 옮김 -->
+    <div class="side-viz" aria-hidden="true"><canvas class="viz" id="viz"></canvas></div>
   </aside>
 
   <main class="main" id="main">
@@ -50,10 +53,10 @@
           <div class="empty" id="empty" hidden></div>
         </div>
       </section>
-      <section class="view" id="viewFx" hidden><div class="pane" id="paneFx"></div></section>
-      <section class="view" id="viewEq" hidden><div class="pane" id="paneEq"></div></section>
+      <section class="view" id="viewFx" hidden><h1 class="vtitle">음장 효과</h1><div class="pane" id="paneFx"></div></section>
+      <section class="view" id="viewEq" hidden><h1 class="vtitle">이퀄라이저</h1><div class="pane" id="paneEq"></div></section>
       <section class="view lyview" id="viewLyr" hidden><div class="pane lypane" id="paneLyr" hidden></div></section>
-      <section class="view" id="viewSet" hidden><div class="pane" id="paneSet"></div></section>
+      <section class="view" id="viewSet" hidden><h1 class="vtitle">설정</h1><div class="pane" id="paneSet"></div></section>
       <div class="tailpad" aria-hidden="true"></div>
     </div>
     <div class="editbar glass" id="editBar" hidden></div>
@@ -80,7 +83,7 @@
     </div>
     <div class="tail dk">
       <div class="vol"><button class="ib" id="btnMute" title="음소거" aria-label="음소거"></button><input type="range" id="vol" min="0" max="100" value="80" aria-label="볼륨"></div>
-      <canvas class="viz" id="viz" aria-hidden="true"></canvas>
+      <button class="ib" id="btnOut" title="출력 장치" aria-label="출력 장치" hidden></button>
       <button class="ib" id="btnLyr" title="가사" aria-label="가사"></button>
       <button class="ib" id="btnExpand" title="재생 화면" aria-label="재생 화면"></button>
     </div>
@@ -88,6 +91,7 @@
 
   <!-- 휴대폰: 아래 메뉴 -->
   <nav class="bnav glass lens" id="bnav">
+    <i class="ind" id="navInd" aria-hidden="true"></i>
     <button data-go="home"><span class="i" data-icon="home"></span><span>홈</span></button>
     <button data-go="fx"><span class="i" data-icon="fx"></span><span>음장</span><span class="badge" id="fxBadgeM" hidden></span></button>
     <button data-go="eq"><span class="i" data-icon="eq"></span><span>EQ</span></button>
@@ -97,7 +101,7 @@
 
 <!-- 재생 화면 (전체) -->
 <div class="player" id="player" hidden role="dialog" aria-label="재생 화면">
-  <div class="pl-bg" id="plBg"></div>
+  <div class="pl-bg" id="plBg" aria-hidden="true"><i></i><i></i></div>
   <header class="pl-top">
     <button class="ib" id="pClose" title="닫기" aria-label="닫기"></button>
     <button class="pl-from" id="pFrom"></button>
@@ -108,7 +112,7 @@
       <div class="pl-art" id="pArt"><span class="i" data-icon="note"></span><img id="pArtImg" alt="" hidden><canvas class="pl-viz" id="pViz" aria-hidden="true"></canvas></div>
       <div class="pl-meta"><div class="t" id="pTitle"></div><div class="s" id="pSub"></div></div>
       <div class="pl-acts"><button class="pchip" id="pSpeed" title="재생 속도" aria-label="재생 속도" aria-haspopup="dialog"></button><button class="pchip" id="pFx" title="음장 효과로 가기" aria-label="음장 효과로 가기"></button><span class="pfmt" id="pFmt" hidden></span></div>
-      <div class="pl-seek"><input type="range" id="pSeek" min="0" max="1000" value="0" step="1" aria-label="재생 위치"><div class="times num"><span id="pCur">0:00</span><span id="pDur">0:00</span></div></div>
+      <div class="pl-seek"><div class="wseek"><canvas id="pWave" aria-hidden="true"></canvas><input type="range" id="pSeek" min="0" max="1000" value="0" step="1" aria-label="재생 위치"></div><div class="times num"><span id="pCur">0:00</span><span id="pDur">0:00</span></div></div>
       <div class="pl-ctrl">
         <button class="ib" id="pShuffle" title="무작위 재생" aria-label="무작위 재생"></button>
         <button class="ib big" id="pPrev" title="이전 곡" aria-label="이전 곡"></button>
@@ -118,12 +122,24 @@
       </div>
     </div>
     <div class="pl-right">
-      <nav class="pl-tabs glass"><button data-ptab="queue">다음 트랙</button><button data-ptab="lyr">가사</button></nav>
+      <div class="pl-foot">
+        <nav class="pl-tabs"><button data-ptab="queue">다음 트랙</button><button data-ptab="lyr">가사</button></nav>
+        <button class="rb" id="pOut" title="출력 장치" aria-label="출력 장치" hidden></button>
+        <button class="rb" id="pPop" title="떠 있는 가사 창" aria-label="떠 있는 가사 창" hidden></button>
+      </div>
       <div class="pl-panel" id="pPanel"><div class="queue" id="pQueue"></div></div>
     </div>
   </div>
 </div>
-<div class="toast glass" id="toast" role="status" aria-live="polite"></div>
+<!-- 떠 있는 작은 창 (안드로이드 PIP · PC 미니 창): 지금 부르는 가사 -->
+<div class="pip" id="pip" hidden>
+  <div class="pip-bg" aria-hidden="true"></div>
+  <button class="pip-art" id="pipArt" title="큰 화면으로" aria-label="큰 화면으로"><span class="i" data-icon="note"></span><img id="pipImg" alt="" hidden></button>
+  <div class="pip-tx"><div class="pip-l1" id="pipL1"></div><div class="pip-l2" id="pipL2"></div><div class="pip-s" id="pipS"></div></div>
+  <div class="pip-ctl" id="pipCtl"></div>
+  <div class="pip-prog" aria-hidden="true"><i id="pipFill"></i></div>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script type="module" src="js/app.js"></script>
 </body>
 </html>

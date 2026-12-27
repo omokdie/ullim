@@ -105,13 +105,21 @@ function resolve() {
 export function setGlass(p, isPhone) { pref = p || 'auto'; phone = !!isPhone; return resolve(); }
 export function glassMode() { return mode; }
 export function isSaving() { return saving; }
+const saveFns = [];
+/** 배터리 절약이 켜지거나 꺼질 때 (app.js: 움직이는 그림을 쉬게) */
+export function onSaving(fn) { saveFns.push(fn); }
+function setSaving(s) {
+  if (s === saving) return;
+  saving = s; resolve();
+  for (const f of saveFns) { try { f(s); } catch (e) { console.warn(e); } }
+}
 
 /** 배터리: 절약 모드(안드로이드) · 20% 이하이고 충전 중이 아니면 자동으로 끔 */
 export function watchPower(powerSave) {
-  const check = () => { const s = !!(powerSave && powerSave()); if (s !== saving) { saving = s; resolve(); } };
+  const check = () => setSaving(!!(powerSave && powerSave()));
   if (typeof navigator !== 'undefined' && navigator.getBattery) {
     navigator.getBattery().then(b => {
-      const upd = () => { const s = (!b.charging && b.level <= 0.2) || !!(powerSave && powerSave()); if (s !== saving) { saving = s; resolve(); } };
+      const upd = () => setSaving((!b.charging && b.level <= 0.2) || !!(powerSave && powerSave()));
       b.addEventListener('levelchange', upd); b.addEventListener('chargingchange', upd); upd();
     }).catch(check);
   } else check();

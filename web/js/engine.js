@@ -142,6 +142,8 @@ export class Engine extends EventTarget {
   get other() { return this.decks[1 - this.active]; }
 
   resume() { if (this.ctx.state !== 'running') return this.ctx.resume().catch(() => {}); return Promise.resolve(); }
+  /** 멈춰 둔 채 오래 있으면 엔진을 재움: 아무 소리가 없어도 1초에 수백 번 계산해 내보내는 일이 멈춰 배터리를 쓰지 않고, 소리 장치도 닫힘 (다시 틀면 resume) */
+  rest() { if (this.ctx.state === 'running') return this.ctx.suspend().catch(() => {}); return Promise.resolve(); }
 
   /* ---------- 부드러운 값 바꾸기 ---------- */
   /** dur 초 안에 바꾸기 — setTargetAtTime(지수): 언제 불러도 지금 값에서 이어짐 (linearRamp 는 앞선 이벤트가 없으면 0초부터 계산돼 툭 튐).

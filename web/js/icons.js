@@ -46,6 +46,16 @@ export const ICONS = {
   checkbox: S(`<rect ${st} x="3.5" y="3.5" width="17" height="17" rx="4.5"/><path ${st} d="M8 12.3l2.8 2.8L16.3 9.4"/>`),
   grip: S(`<path ${st} d="M5 9h14M5 15h14"/>`),
   up: S(`<path ${st} d="M12 19V5M6 11l6-6 6 6"/>`),
+  speaker: S(`<rect ${st} x="6" y="3" width="12" height="18" rx="3"/><circle ${st} cx="12" cy="14.2" r="3.3"/><circle fill="currentColor" cx="12" cy="7" r="1.2"/>`),
+  headphones: S(`<path ${st} d="M4.5 15v-2.6a7.5 7.5 0 0 1 15 0V15"/><rect ${st} x="3.5" y="14" width="4.2" height="6" rx="1.8"/><rect ${st} x="16.3" y="14" width="4.2" height="6" rx="1.8"/>`),
+  bluetooth: S(`<path ${st} d="M7 8l10 8-5 4.5v-17L17 8 7 16"/>`),
+  hearing: S(`<path ${st} d="M7 9.5a5 5 0 1 1 9.2 2.7c-.9 1.5-2.4 2.1-2.4 4.1a3 3 0 0 1-5.4 1.8M10 9.8a2.2 2.2 0 1 1 3.8 1.5"/>`),
+  cast: S(`<path ${st} d="M4 8V6.5A1.5 1.5 0 0 1 5.5 5h13A1.5 1.5 0 0 1 20 6.5v10a1.5 1.5 0 0 1-1.5 1.5H14M4 12a6 6 0 0 1 6 6M4 15.5A2.5 2.5 0 0 1 6.5 18"/>`),
+  popout: S(`<path ${st} d="M20 11V7a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h4"/><rect ${st} x="13" y="13.5" width="8" height="6" rx="1.6"/>`),
+  expand: S(`<path ${st} d="M14 4.5h5.5V10M10 19.5H4.5V14M19 5l-6 6M5 19l6-6"/>`),
+  pipette: S(`<path ${st} d="M13.2 7.2l3.6 3.6M11.8 8.6L5 15.4V19h3.6l6.8-6.8M14.6 5.8l1.5-1.5a2.5 2.5 0 0 1 3.6 3.6l-1.5 1.5"/>`),
+  phone: S(`<rect ${st} x="7" y="3" width="10" height="18" rx="2.6"/><path ${st} d="M11 18h2"/>`),
+  pc: S(`<rect ${st} x="3.5" y="5" width="17" height="11" rx="2"/><path ${st} d="M9 19.5h6M12 16v3.5"/>`),
   lyrics: S(`<path ${st} d="M4 6h12M4 10.5h9M4 15h6"/><path fill="currentColor" d="M20.5 9.2v7.1a2.4 2.4 0 1 1-1.6-2.3V11.4l-3.1.7v5.5a2.4 2.4 0 1 1-1.6-2.3V10.3c0-.4.3-.8.7-.9l4.7-1c.5-.1.9.3.9.8z"/>`),
 };
 export const icon = (name, cls = '') => {

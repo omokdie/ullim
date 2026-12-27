@@ -1,0 +1,94 @@
+/*
+ * 울림 — 움직임 (부드럽게 · 가볍게)
+ *
+ *  · 화면을 바꾸는 움직임은 모두 위치 · 크기 · 투명도만 바꾼다 → 합성기(GPU)가 이미 그려 둔 그림을 옮기기만 해서
+ *    배치 계산 · 다시 그리기가 없다 (버벅임의 대부분이 이 두 가지)
+ *  · 무언가 움직이는 동안에는 html.moving 을 달아 유리의 굴절처럼 무거운 효과를 잠깐 가볍게 하고(css/app.css),
+ *    안드로이드에는 '지금은 부드럽게 / 이제 쉬어도 됨' 을 알려 화면 주사율을 올리고 내린다 (platform.pace)
+ *  · '움직임 줄이기'(시스템 설정)를 켰으면 움직이지 않고 바로 바꾼다
+ */
+const root = document.documentElement;
+const mqReduce = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
+export const reduced = () => mqReduce.matches;
+
+/** 용수철 곡선: linear() 를 아는 엔진(크롬 113+)은 진짜 용수철, 아니면 비슷한 베지에 */
+const hasLinear = typeof CSS !== 'undefined' && CSS.supports && CSS.supports('transition-timing-function', 'linear(0, 1)');
+function springCurve(zeta, n = 28) {            // zeta: 1 = 넘치지 않음, 작을수록 통통. 시간은 0~1 로 맞춤
+  const w = 9.2, pts = [];
+  for (let i = 0; i <= n; i++) {
+    const t = i / n;
+    let y;
+    if (zeta >= 1) y = 1 - Math.exp(-w * t) * (1 + w * t);
+    else { const wd = w * Math.sqrt(1 - zeta * zeta); y = 1 - Math.exp(-zeta * w * t) * (Math.cos(wd * t) + (zeta * w / wd) * Math.sin(wd * t)); }
+    pts.push(i === n ? 1 : +y.toFixed(4));
+  }
+  return `linear(${pts.join(', ')})`;
+}
+export const EASE = {
+  out: 'cubic-bezier(.2, .8, .2, 1)',                                                    // 들어오는 것
+  in: 'cubic-bezier(.4, 0, 1, 1)',                                                       // 나가는 것
+  move: hasLinear ? springCurve(1) : 'cubic-bezier(.22, 1, .36, 1)',                     // 자리를 옮기는 것 (넘치지 않음)
+  spring: hasLinear ? springCurve(0.72) : 'cubic-bezier(.3, 1.35, .5, 1)',               // 살짝 통통
+};
+root.style.setProperty('--ease-move', EASE.move);
+root.style.setProperty('--ease-spring', EASE.spring);
+
+/* ---------- 지금 움직이는 중 ---------- */
+let until = 0, timer = 0, on = false, pace = null;
+/** 안드로이드에 화면 주사율을 알리는 함수 (platform.pace) — 'fast' | 'calm' */
+export function onPace(fn) { pace = fn; }
+function tick() {
+  timer = 0;
+  const left = until - performance.now();
+  if (left > 8) { timer = setTimeout(tick, left); return; }
+  on = false; root.classList.remove('moving');
+  if (pace) pace('calm');
+}
+/** 앞으로 ms 동안 무언가 움직인다 (스크롤 · 화면 옮기기 · 끌기) */
+export function moving(ms = 160) {
+  const t = performance.now() + ms;
+  if (t > until) until = t;
+  if (!on) { on = true; root.classList.add('moving'); if (pace) pace('fast'); }
+  if (!timer) timer = setTimeout(tick, ms);
+}
+export const isMoving = () => on;
+
+/** 움직이기: 끝나면 resolve. '움직임 줄이기' 면 바로 끝난 것으로 */
+export function animate(el, frames, { duration = 260, easing = EASE.move, delay = 0, fill = 'none', composite = 'replace' } = {}) {
+  if (!el || reduced() || typeof el.animate !== 'function') return Promise.resolve(null);
+  moving(duration + delay + 40);
+  const a = el.animate(frames, { duration, easing, delay, fill, composite });
+  return a.finished.then(() => a, () => null);
+}
+
+/* ---------- 손을 놓은 뒤: 손가락의 속도를 이어받는 용수철 ----------
+   값들을 미리 셈해 키프레임으로 넘기면 화면 갱신을 합성기가 맡는다 → 그 사이 자바스크립트가 바빠도(곡 바꾸기 · 그림 읽기) 끊기지 않음 */
+/** from → to (처음 속도 v: 1초에 얼마씩). { q: [1/60초마다의 값], ms } */
+export function springPath(from, to, v = 0, { omega = 16, eps = 0.0015 } = {}) {
+  const a = from - to, b = v + omega * a, q = [];
+  let t = 0;
+  for (; t < 0.9; t += 1 / 60) {
+    const x = (a + b * t) * Math.exp(-omega * t);
+    q.push(to + x);
+    if (t > 0.08 && Math.abs(x) < eps) break;
+  }
+  q[q.length - 1] = to;
+  return { q, ms: (q.length - 1) / 60 * 1000 };
+}
+/** 용수철로 옮기기. parts: [[요소, 값 → 키프레임], ...] — 모두 같은 시계로. at(): 지금 값, stop(): 그 자리에 멈춤(지금 값 · 속도를 돌려줌) */
+export function springRun(parts, from, to, v, opt) {
+  const { q, ms } = springPath(from, to, v, opt);
+  moving(ms + 60);
+  const as = parts.filter(p => p[0]).map(([el, f]) => el.animate(q.map(f), { duration: ms, easing: 'linear', fill: 'forwards' }));
+  let done = false;
+  const at = () => {
+    const x = (as[0] && as[0].currentTime != null ? as[0].currentTime : ms) / 1000 * 60, i = Math.max(0, Math.min(q.length - 1, Math.floor(x)));
+    const j = Math.min(q.length - 1, i + 1);
+    return { q: q[i] + (q[j] - q[i]) * (x - i), v: (q[j] - q[i]) * 60 };
+  };
+  const cancel = () => { for (const a of as) a.cancel(); };
+  return {
+    finished: Promise.all(as.map(a => a.finished)).then(() => { done = true; return true; }, () => false),
+    at, cancel, stop() { const s = at(); cancel(); return s; }, get done() { return done; },
+  };
+}

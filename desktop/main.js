@@ -1,6 +1,6 @@
 'use strict';
 /* 울림 — Windows/데스크톱 메인 프로세스 (Electron) */
-const { app, BrowserWindow, protocol, ipcMain, dialog, Menu, nativeImage, shell, screen, net, nativeTheme } = require('electron');
+const { app, BrowserWindow, protocol, ipcMain, dialog, Menu, nativeImage, shell, screen, net, nativeTheme, powerMonitor, systemPreferences } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const fsp = fs.promises;
@@ -149,8 +149,59 @@ function loadBounds() {
 }
 function saveBounds() {
   if (!win || win.isDestroyed()) return;
-  try { fs.writeFileSync(boundsFile(), JSON.stringify({ ...win.getNormalBounds(), maximized: win.isMaximized() })); } catch (e) { /* noop */ }
+  if (mini.on) mini.at = win.getBounds();
+  const b = mini.on ? mini.back : { ...win.getNormalBounds(), maximized: win.isMaximized() };      // 미니 창인 채로 닫아도 다음에는 원래 크기로
+  try { fs.writeFileSync(boundsFile(), JSON.stringify({ ...b, mini: mini.at })); } catch (e) { /* noop */ }
 }
+
+/* ---------- 창 상태를 화면에 알리기 ----------
+   음악이 끊기지 않게 backgroundThrottling 을 꺼 두어서, 창을 내려도 크로미움은 화면 그리기를 멈추지 않는다
+   → 안 보이면(내림 · 숨김 · 화면 잠금) 그리기를 쉬고, 다른 창 뒤에 있으면 덜 그리도록 직접 알려 줌 (web/js/app.js SCR) */
+let locked = false, wasState = '';
+function tellWindow() {
+  if (!win || win.isDestroyed()) return;
+  const s = { off: locked || win.isMinimized() || !win.isVisible(), front: win.isFocused() || mini.on }, k = JSON.stringify(s);
+  if (k === wasState) return;
+  wasState = k;
+  win.webContents.send('window', s);
+}
+
+/* ---------- 미니 창 ----------
+   창을 작게 줄여 다른 창 위에 띄워 둠: 지금 부르는 가사 두 줄 · 재생 단추 (web/js/app.js PIP). 원래 크기 · 자리는 기억했다가 되돌림 */
+const MIN_W = 380, MIN_H = 560;
+const mini = { on: false, back: null, at: null };
+function setMini(on) {
+  if (!win || win.isDestroyed() || mini.on === on) return;
+  if (on) {
+    mini.back = { ...win.getNormalBounds(), maximized: win.isMaximized() };
+    if (win.isFullScreen()) win.setFullScreen(false);
+    if (win.isMaximized()) win.unmaximize();
+    const a = screen.getDisplayMatching(win.getBounds()).workArea;
+    let b = mini.at || { width: 360, height: 210 };
+    if (b.x == null || !screen.getAllDisplays().some(({ workArea: w }) => b.x + 60 > w.x && b.y + 30 > w.y && b.x < w.x + w.width - 60 && b.y < w.y + w.height - 30)) b = { ...b, x: a.x + a.width - b.width - 24, y: a.y + a.height - b.height - 24 };
+    mini.on = true;
+    win.setMinimumSize(240, 140);
+    win.setBounds(b);
+    win.setAlwaysOnTop(true, 'floating');
+    win.setMaximizable(false);
+  } else {
+    mini.at = win.getBounds(); mini.on = false;
+    win.setAlwaysOnTop(false);
+    win.setMaximizable(true);
+    const { maximized, ...b } = mini.back;
+    win.setBounds(b); win.setMinimumSize(MIN_W, MIN_H);
+    if (maximized) win.maximize();
+  }
+  win.webContents.send('mini', mini.on);
+  wasState = ''; tellWindow();
+}
+ipcMain.on('mini-window', (e, on) => { if (win && !win.isDestroyed() && e.sender === win.webContents) setMini(!!on); });
+
+/* ---------- 윈도우 강조 색 (설정 → 강조 색 → 시스템 색) ---------- */
+function accentColor(c) {
+  try { const m = /^#?([0-9a-f]{6})/i.exec(c || systemPreferences.getAccentColor()); return m ? '#' + m[1].toLowerCase() : null; } catch (e) { return null; }
+}
+ipcMain.handle('accent', () => accentColor());
 
 /* ---------- 메모리 정리 ----------
    크로미움은 메모리가 모자랄 때만 캐시(풀어 둔 그림 · 지난 곡의 음악 데이터 · 글꼴 …)를 비운다. 그래서 곡을 여러 번 바꾸면
@@ -191,7 +242,7 @@ function createWindow() {
   const b = loadBounds() || {};
   win = new BrowserWindow({
     width: b.width || 1180, height: b.height || 760, x: b.x, y: b.y,
-    minWidth: 380, minHeight: 560,
+    minWidth: MIN_W, minHeight: MIN_H,
     title: '울림', backgroundColor: nativeTheme.shouldUseDarkColors ? '#07080a' : '#f3f4f7', autoHideMenuBar: true, show: false,
     icon: windowIcon(!nativeTheme.shouldUseDarkColors),
     webPreferences: {
@@ -200,8 +251,11 @@ function createWindow() {
       backgroundThrottling: false, spellcheck: false,
     },
   });
+  if (b.mini && b.mini.width >= 240) mini.at = b.mini;
   if (b.maximized) win.maximize();
   win.once('ready-to-show', () => win.show());
+  for (const ev of ['minimize', 'restore', 'hide', 'show', 'focus', 'blur']) win.on(ev, tellWindow);
+  win.webContents.on('did-finish-load', () => { wasState = ''; tellWindow(); });
   win.on('close', saveBounds);
   win.on('closed', () => { win = null; });
   win.on('minimize', () => scheduleTrim(1500));          // 창을 내리면 화면용 캐시는 필요 없음
@@ -494,6 +548,9 @@ if (!app.requestSingleInstanceLock()) {
     protocol.handle('app', handleApp);
     createWindow();
     if (win) win.on('session-end', () => { sessionEnding = true; });
+    powerMonitor.on('lock-screen', () => { locked = true; tellWindow(); });
+    powerMonitor.on('unlock-screen', () => { locked = false; tellWindow(); });
+    systemPreferences.on('accent-color-changed', (_e, c) => { if (win && !win.isDestroyed()) win.webContents.send('accent', accentColor(c)); });
     setTimeout(() => cleanupUpdates().catch(() => {}), 5000);
   });
   app.on('window-all-closed', () => app.quit());
