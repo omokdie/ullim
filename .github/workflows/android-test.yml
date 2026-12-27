@@ -32,9 +32,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # (잠깐) '응답하지 않음'의 까닭 찾기
-        api: ["31", "33", "34", "35", "36", "37"]
-        n: [1]
+        # test/** 브랜치는 여섯 판(안드로이드 17 ~ 12) 모두, 릴리스(build/**)는 17 · 14 만
+        api: ${{ fromJSON(startsWith(github.ref_name, 'test/') && '["37","36","35","34","33","31"]' || '["37","34"]') }}
         gpu: [software]
     steps:
       - uses: actions/checkout@v5
@@ -65,7 +64,7 @@ jobs:
         env:
           EMU_GPU: ${{ matrix.gpu }}
         run: |
-          export PATH="$ANDROID_HOME/platform-tools:$PATH" OUT=out PARTS="back"
+          export PATH="$ANDROID_HOME/platform-tools:$PATH" OUT=out PARTS="$(cat test/android_parts 2>/dev/null || true)"
           t() { bash test/android_songs.sh && node test/android_device.mjs new.apk old.apk; }
           c=0; t || c=$?
           if [ $c = 3 ]; then      # 가상 기기의 화면이 끊김 (앱과 상관없는 에뮬레이터 문제) → 새로 켜서 한 번 더
@@ -80,7 +79,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: android-${{ matrix.api }}-${{ matrix.gpu }}-${{ matrix.n }}
+          name: android-${{ matrix.api }}-${{ matrix.gpu }}
           path: |
             out
             emulator.log

@@ -107,6 +107,40 @@ def gestures(b):
     pg.context.close()
 
 
+def sheet_motion(b):
+    """투명도 움직임은 정말 비치는 동안에만 걸리고(걸려 있는 내내 합성기가 가려진 화면 · 유리까지 그림) 자리와 어긋나지 않음.
+       내려가는 동안에도 밑의 메뉴가 눌리고, 움직이는 화면을 손으로 잡으면 그 자리에서 이어짐"""
+    pg, cdp = page(b, 412, 915)
+    ev = pg.evaluate
+    frames = """what => new Promise(done => {
+        const box = document.getElementById('player'), travel = document.getElementById('pbar').getBoundingClientRect().top, out = [], t0 = performance.now();
+        const f = () => {
+            const t = performance.now() - t0, cs = getComputedStyle(box), y = cs.transform === 'none' ? 0 : new DOMMatrix(cs.transform).m42;
+            if (box.hidden || t > 900) { done(out); return; }
+            out.push({ t: Math.round(t), q: +(1 - y / travel).toFixed(3), o: +cs.opacity, fade: box.getAnimations().some(a => a.effect.getKeyframes().some(k => 'opacity' in k)), nav: !!document.elementFromPoint(60, innerHeight - 40).closest('#bnav') });
+            requestAnimationFrame(f);
+        };
+        __ullim[what + 'Player'](); f(); })"""
+    for what in ('open', 'close'):
+        s = ev(frames, what); settle(pg)
+        off = [x for x in s if abs(x['o'] - min(1, max(0, (x['q'] - .02) * 4.7))) > .03]
+        check(what + '_fade_in_step', len(s) > 8 and any(x['o'] < .9 for x in s) and not off, (len(s), off[:3]))
+        idle = [x for x in s if x['fade'] and .45 < x['q'] < .95]; check(what + '_fade_only_while_seen', any(.45 < x['q'] < .95 for x in s) and not idle, idle[:3])
+    check('close_leaves_soon', s[-1]['t'] < 560, s[-1]); check('close_frees_bars', any(x['nav'] and x['q'] > .1 for x in s), [(x['t'], x['q']) for x in s][::4])
+    ev('__ullim.openPlayer()'); settle(pg); ev('__ullim.closePlayer()'); time.sleep(.16)
+    x, y = ev("(() => { const r = document.querySelector('.bnav button[data-go=fx]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
+    pg.touchscreen.tap(x, y); settle(pg); time.sleep(.3); check('tap_menu_while_closing', ev('__ullim.NAV.view') == 'fx', ev('__ullim.NAV.view'))
+    catch = """from => { const box = document.getElementById('player'), node = from === 'mini' ? document.getElementById('pinfo') : box, y = () => new DOMMatrix(getComputedStyle(box).transform).m42;
+        const T = cy => new Touch({ identifier: 1, target: node, clientX: 206, clientY: cy }), go = (type, cy) => node.dispatchEvent(new TouchEvent(type, { bubbles: true, touches: type === 'touchend' ? [] : [T(cy)], changedTouches: [T(cy)] }));
+        const a = y(), to = from === 'mini' ? 488 : 512; go('touchstart', 500); go('touchmove', to); const c = y(); go('touchend', to); return [Math.round(a), Math.round(c)]; }"""
+    ev('__ullim.openPlayer()'); time.sleep(.13); a, c = ev(catch, 'player'); check('catch_while_opening', a > 20 and abs(a - c) < 4, (a, c)); settle(pg)
+    ev('__ullim.openPlayer()'); settle(pg); ev('__ullim.closePlayer()'); time.sleep(.13); a, c = ev(catch, 'mini'); check('catch_while_closing', a > 20 and abs(a - c) < 4, (a, c)); settle(pg)
+    if ev('__ullim.PL.open'): ev('__ullim.closePlayer()'); settle(pg)
+    check('sheet_ends_clean', ev("(n => n.hidden && !n.style.transform && !n.style.opacity && !n.style.pointerEvents && !n.getAnimations().length)(document.getElementById('player'))"))
+    check('sheet_motion_no_errors', not pg.errs, pg.errs[:3])
+    pg.context.close()
+
+
 def back_preview(b):
     pg, cdp = page(b, 412, 915)
     ev = pg.evaluate
@@ -358,7 +392,7 @@ def quiet(b):
     pg.context.close()
 
 
-PARTS = {f.__name__: f for f in (gestures, back_preview, pip_and_sleep, remote, song_change, position, covered, layouts, quiet)}
+PARTS = {f.__name__: f for f in (gestures, sheet_motion, back_preview, pip_and_sleep, remote, song_change, position, covered, layouts, quiet)}
 if __name__ == '__main__':
     only = sys.argv[2:] or list(PARTS)
     with sync_playwright() as p:

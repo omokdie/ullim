@@ -343,7 +343,7 @@ const T = {
   /** 뒤로 가기: 앱 안에서는 앞 화면으로, 처음 화면에서는 홈으로 (소리는 이어짐) */
   async back(c) {
     sh('cmd overlay enable com.android.internal.systemui.navbar.gestural'); await sleep(2500);
-    await launch(); await c.p.ev('__ullim.closePlayer(); __ullim.showPlaylist(__ullim.pls[0])'); await sleep(900);
+    await launch(); await c.p.ev("__ullim.closePlayer(); __ullim.go('home'); __ullim.showPlaylist(__ullim.pls[0])"); await sleep(900);
     const [w, h] = sh('wm size').match(/(\d+)x(\d+)/).slice(1).map(Number), y = Math.round(h * 0.45);
     const swipe = async name => { sh(`input motionevent DOWN 2 ${y}`); for (const f of [0.03, 0.08, 0.15, 0.25, 0.35, 0.42]) sh(`input motionevent MOVE ${Math.round(w * f)} ${y}`); await sleep(500); shot(name); sh(`input motionevent UP ${Math.round(w * 0.42)} ${y}`); await sleep(1200); };
     await swipe('60-back-preview');
