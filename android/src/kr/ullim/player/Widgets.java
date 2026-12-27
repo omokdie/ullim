@@ -326,9 +326,12 @@ final class Widgets {
             return AppWidgetManager.getInstance(c).requestPinAppWidget(new ComponentName(c, HomeWidget.class), b, null);
         } catch (Exception e) { return false; }
     }
-    /** 안드로이드 15+: 위젯을 고르는 화면에 지금 듣는 곡 · 색 그대로의 미리 보기 (시스템이 하루에 몇 번으로 제한) */
+    /** 안드로이드 15+: 위젯을 고르는 화면에 지금 듣는 곡 · 색 그대로의 미리 보기 (하루에 한 번) */
     static void preview(Context c) {
-        if (Build.VERSION.SDK_INT >= 35 && Now.hasTrack) V35.preview(c);
+        final long day = System.currentTimeMillis() / 86400000L;
+        if (Build.VERSION.SDK_INT < 35 || !Now.hasTrack || Now.prefs(c).getLong("preview", 0) == day) return;
+        Now.prefs(c).edit().putLong("preview", day).apply();
+        V35.preview(c);
     }
     @TargetApi(35)
     static final class V35 {

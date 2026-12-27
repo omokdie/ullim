@@ -32,10 +32,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          # 큰 변화를 줬을 때는 36 · 35 · 33 · 31 도 잠깐 더해 볼 것 (1.4.0 은 여섯 판 모두에서 확인함)
-          - { api: '37', gpu: software }
-          - { api: '34', gpu: software }
+        # test/** 브랜치는 여섯 판(안드로이드 17 ~ 12) 모두, 릴리스(build/**)는 17 · 14 만
+        api: ${{ fromJSON(startsWith(github.ref_name, 'test/') && '["37","36","35","34","33","31"]' || '["37","34"]') }}
+        gpu: [software]
     steps:
       - uses: actions/checkout@v5
       - name: KVM

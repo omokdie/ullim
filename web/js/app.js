@@ -323,6 +323,7 @@ engine.decks.forEach(deck => {
     if (deck.pendingSeek > 0) { try { a.currentTime = deck.pendingSeek; } catch (e) { /* noop */ } }
     deck.pendingSeek = 0;
   });
+  a.addEventListener('seeked', () => { if (deck === engine.deck) seekShown(); });        // '이전 곡'으로 처음부터 · 이어 듣기로 중간부터도
   a.addEventListener('durationchange', () => {
     if (deck !== engine.deck || !deck.track || !isFinite(a.duration)) return;
     if (Math.abs((deck.track.duration || 0) - a.duration) > 1) { deck.track.duration = a.duration; scheduleRows(); saveList(); }
@@ -501,8 +502,10 @@ function seekTo(sec) {
   endCrossfade();
   const d = isFinite(a.duration) ? a.duration : 0;
   try { a.currentTime = clamp(sec, 0, d ? d - 0.05 : sec); } catch (e) { /* noop */ }
-  updateTimeUI(true); syncLyrics(); stopClock(); startClock(); pushNowPlaying();
+  seekShown();
 }
+/** 곡 안에서 자리가 옮겨짐 → 화면 · 가사 · 알림 · 잠금 화면 · 위젯의 위치를 바로 (안 알리면 바깥의 막대는 30초 뒤에야 맞춰짐) */
+function seekShown() { updateTimeUI(true); syncLyrics(); stopClock(); startClock(); pushNowPlaying(); }
 
 /* ---------- 크로스페이드 ---------- */
 function startCrossfade() {
@@ -713,7 +716,7 @@ function nowInfo() {
   const t = list[P.index], a = engine.deck.a;
   return t ? {
     hasTrack: true, title: displayTitle(t), artist: t.artist || '', album: t.album || '', playing: !a.paused, rate: a.playbackRate || 1, shuffle: !!S.shuffle, repeat: S.repeat || 'all',
-    position: Math.round((a.currentTime || 0) * 1000), duration: Math.round((isFinite(a.duration) ? a.duration : t.duration || 0) * 1000),
+    position: Math.round((engine.deck.pendingSeek || a.currentTime || 0) * 1000), duration: Math.round((isFinite(a.duration) ? a.duration : t.duration || 0) * 1000),
     wait: P.artSent !== t.key,                  // 이 곡의 그림 · 색이 아직 (곧 따라감) → 안드로이드는 잠깐 기다려 한 번에 바꿈 (Now.java)
   } : { hasTrack: false, playing: false };
 }
@@ -3779,6 +3782,7 @@ if (platform.pip && platform.pip.controls) {                      // PC: 창 안
   $('pipCtl').append(b('prev', '이전 곡', () => prev()), el('button', { class: 'play', id: 'pipPlay', title: '재생 / 일시정지', 'aria-label': '재생', onclick: () => togglePlay() }, playGlyph()), b('next', '다음 곡', () => next()), b('expand', '원래 크기로', () => platform.pip.exit()));
 }
 $('pipArt').onclick = () => { if (platform.pip && platform.pip.exit) platform.pip.exit(); };
+if (platform.name === 'android') $('pip').classList.add('grow');
 if (platform.onPip) platform.onPip((on, fail) => { if (fail) toast('작은 창을 띄울 수 없어요 — 휴대폰 설정에서 울림의 “화면 속 화면(PIP)”을 허용해 주세요'); PIP.set(on); });
 if (platform.onTile) platform.onTile(r => { if (r === 2 || r === 1) toast(r === 2 ? '빠른 설정에 넣었어요' : '이미 빠른 설정에 있어요'); });
 /** 안드로이드에 '다른 앱으로 갈 때 저절로 작은 창으로' 를 알림 — 설정을 켰고 재생 화면을 보며 듣는 중일 때만 */

@@ -207,6 +207,15 @@ final class Screen {
         inPip = on;
         a.js("window.__ullimPip && window.__ullimPip(" + on + ")");
     }
+    /** 작은 창으로 줄어들기 시작함: 시스템은 다 줄어든 뒤에야 알려 주므로(그동안 앱 화면이 비침) 지금 작은 창 모습으로. 끝내 줄지 않았으면 되돌림 */
+    private void pipSoon() {
+        final int w = root.getWidth();
+        pipState(true);
+        a.main.removeCallbacks(pipBack);
+        pipBack = () -> { if (inPip && root.getWidth() == w) pipState(false); };
+        a.main.postDelayed(pipBack, 4000);
+    }
+    private Runnable pipBack = () -> { };
     /** 재생 · 멈춤이 바뀌면 작은 창의 단추도 */
     void onNow() {
         if (pipAble() && (inPip || pipAuto)) V26.update(this);
@@ -327,7 +336,7 @@ final class Screen {
         }
         static RemoteAction act(Context c, int icon, String label, String cmd) { return new RemoteAction(Icon.createWithResource(c, icon), label, label, Cmd.here(c, cmd, null)); }
         static void enter(Screen s) {
-            try { if (!s.a.enterPictureInPictureMode(params(s))) s.a.js("window.__ullimPipFail && window.__ullimPipFail()"); }
+            try { if (s.a.enterPictureInPictureMode(params(s))) s.pipSoon(); else s.a.js("window.__ullimPipFail && window.__ullimPipFail()"); }
             catch (Exception e) { s.a.js("window.__ullimPipFail && window.__ullimPipFail()"); }      // 설정에서 작은 창을 막아 둠
         }
         static void update(Screen s) { try { s.a.setPictureInPictureParams(params(s)); } catch (Exception e) { /* noop */ } }
@@ -401,7 +410,8 @@ final class Screen {
         }
         static void pip(Screen s, PictureInPictureParams.Builder b) {
             b.setAutoEnterEnabled(s.pipAuto && Now.playing).setSeamlessResizeEnabled(false);
-            if (s.a.web != null) { Rect r = new Rect(); if (s.a.web.getGlobalVisibleRect(r) && r.width() > 0) { r.bottom = r.top + Math.min(r.height(), r.width() / 2); b.setSourceRectHint(r); } }
+            // 줄어들 자리 = 화면 맨 위의 2:1 (app.css .pip.grow). 작은 창인 동안에는 고치지 않음: 다시 커질 때도 큰 화면에서의 자리로 씀
+            if (s.a.web != null && !s.inPip) { Rect r = new Rect(); if (s.a.web.getGlobalVisibleRect(r) && r.width() > 0) { r.bottom = r.top + Math.min(r.height(), r.width() / 2); b.setSourceRectHint(r); } }
         }
     }
 

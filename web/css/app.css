@@ -926,21 +926,23 @@ html[data-fold="h"] .player .pl-ctrl { margin: 18px 0 22px; }
 
 /* ---------- 떠 있는 작은 창 (안드로이드 PIP · PC 미니 창) ---------- */
 html.pip .app, html.pip .player, html.pip .toast, html.pip .modal, html.pip .ambient { display: none !important; }
-.pip { position: fixed; inset: 0; z-index: 90; display: flex; align-items: center; gap: 4.5vw; padding: 5vh 5.5vw 9vh; overflow: hidden; background: var(--bg); }
+.pip { --ph: 1vh; contain: layout; position: fixed; inset: 0; z-index: 90; display: flex; align-items: center; gap: 4.5vw; padding: calc(var(--ph) * 5) 5.5vw calc(var(--ph) * 9); overflow: hidden; background: var(--bg); }
+/* 안드로이드가 앱 화면을 작은 창으로 줄이는 동안: 줄어들어 남을 자리(맨 위 2:1)에 작은 창 모습 그대로 → 앱 화면이 비치거나 글자가 튀지 않고 이어짐 (Screen.java sourceRectHint) */
+@media (max-aspect-ratio: 8/5) { .pip.grow { --ph: .5vw; bottom: auto; height: 50vw; } }
 .pip-bg { position: absolute; inset: 0; background: radial-gradient(120% 130% at 0 0, color-mix(in srgb, var(--amb) 58%, transparent), transparent 78%), linear-gradient(160deg, color-mix(in srgb, var(--amb) 34%, var(--bg)), color-mix(in srgb, var(--amb) 8%, var(--bg))); }
-.pip-art { position: relative; flex: none; width: min(27vw, 56vh); aspect-ratio: 1; border-radius: 16%; overflow: hidden; background: var(--panel2); display: grid; place-items: center; color: var(--faint); }
+.pip-art { position: relative; flex: none; width: min(27vw, var(--ph) * 56); aspect-ratio: 1; border-radius: 16%; overflow: hidden; background: var(--panel2); display: grid; place-items: center; color: var(--faint); }
 .pip-art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .pip-tx { position: relative; flex: 1; min-width: 0; }
-.pip-l1 { font-size: clamp(11px, min(6.6vw, 13vh), 40px); line-height: 1.26; font-weight: 800; letter-spacing: -.02em; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; word-break: keep-all; overflow-wrap: anywhere; }
-.pip-l2 { margin-top: .35em; font-size: clamp(9px, min(4.6vw, 9vh), 27px); line-height: 1.3; font-weight: 600; opacity: .58; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: keep-all; }
+.pip-l1 { font-size: clamp(11px, min(6.6vw, var(--ph) * 13), 40px); line-height: 1.26; font-weight: 800; letter-spacing: -.02em; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; word-break: keep-all; overflow-wrap: anywhere; }
+.pip-l2 { margin-top: .35em; font-size: clamp(9px, min(4.6vw, var(--ph) * 9), 27px); line-height: 1.3; font-weight: 600; opacity: .58; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: keep-all; }
 .pip-s { display: none; }
-.pip.sing { display: block; padding-top: 8vh; }
-.pip.sing .pip-art { position: absolute; left: 5.5vw; bottom: 11vh; width: min(8vw, 15vh); border-radius: 24%; }
-.pip.sing .pip-s { display: block; position: fixed; left: calc(5.5vw + min(8vw, 15vh) + 2.4vw); right: 5vw; bottom: 11vh; line-height: min(8vw, 15vh); font-size: clamp(8px, min(3.7vw, 7.4vh), 18px); font-weight: 600; opacity: .7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pip-prog { position: absolute; left: 5.5vw; right: 5.5vw; bottom: 4.4vh; height: max(2px, 1.2vh); border-radius: 4px; background: var(--track); overflow: hidden; }
+.pip.sing { display: block; padding-top: calc(var(--ph) * 8); }
+.pip.sing .pip-art { position: absolute; left: 5.5vw; bottom: calc(var(--ph) * 11); width: min(8vw, var(--ph) * 15); border-radius: 24%; }
+.pip.sing .pip-s { display: block; position: fixed; left: calc(5.5vw + min(8vw, var(--ph) * 15) + 2.4vw); right: 5vw; bottom: calc(var(--ph) * 11); line-height: min(8vw, var(--ph) * 15); font-size: clamp(8px, min(3.7vw, var(--ph) * 7.4), 18px); font-weight: 600; opacity: .7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pip-prog { position: absolute; left: 5.5vw; right: 5.5vw; bottom: calc(var(--ph) * 4.4); height: max(2px, var(--ph) * 1.2); border-radius: 4px; background: var(--track); overflow: hidden; }
 .pip-prog i { display: block; height: 100%; background: var(--tint); transform-origin: 0 50%; transform: scaleX(0); }
 .pip-ctl { display: none; }
-.pip-ctl:not(:empty) { position: absolute; right: 8px; bottom: 11vh; display: flex; align-items: center; gap: 2px; padding: 3px 5px; border-radius: 26px; background: color-mix(in srgb, var(--bg) 70%, transparent); opacity: 0; transition: opacity .2s; }
+.pip-ctl:not(:empty) { position: absolute; right: 8px; bottom: calc(var(--ph) * 11); display: flex; align-items: center; gap: 2px; padding: 3px 5px; border-radius: 26px; background: color-mix(in srgb, var(--bg) 70%, transparent); opacity: 0; transition: opacity .2s; }
 .pip:hover .pip-ctl, .pip-ctl:focus-within { opacity: 1; }
 .pip-ctl .play { width: 38px; height: 38px; }
 .pip-ctl .ib { width: 34px; height: 34px; }

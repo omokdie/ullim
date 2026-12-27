@@ -57,7 +57,8 @@ class Page {
 /* ---------- 시스템 ---------- */
 const media = () => {
   const s = sh('dumpsys media_session'), i = s.indexOf(`package=${PKG}`), b = i < 0 ? '' : s.slice(Math.max(0, i - 300), i + 2500);
-  return { state: (b.match(/state=PlaybackState \{state=(\w+)/) || [])[1] || 'NONE', desc: ((b.match(/description=([^\n]*)/) || [])[1] || '').trim(), active: /active=true/.test(b) };
+  return { state: (b.match(/state=PlaybackState \{state=(\w+)/) || [])[1] || 'NONE', desc: ((b.match(/description=([^\n]*)/) || [])[1] || '').trim(), active: /active=true/.test(b),
+    pos: (m => (m ? +m[1] + (/PLAYING|^3/.test(m[0].slice(6)) ? +sh('cat /proc/uptime').split(' ')[0] * 1000 - m[2] : 0) : -1))(b.match(/state=(?:\w+(?:\(\d+\))?), position=(-?\d+)[^\n]*?updated=(\d+)/)) };      // 지금 위치 (ms)
 };
 const playing = () => /PLAYING/.test(media().state) || media().state === '3';
 const paused = () => /PAUSED/.test(media().state) || media().state === '2';      // 13 까지는 숫자로 적음
@@ -114,6 +115,13 @@ const load = async (sec = 15, who = false) => {
 /** 화면 크기가 바뀐 때부터 새 크기의 장면들이 나온 때(ms). 앞 장면이 다 그려져야 다음 것이 불리므로 두 번째 것이 '새 모습이 보인 때'에 가까움 */
 const watch = p => p.ev(`(() => { const o = window.__tl = { r: [], f: [] }, f = () => { if (window.__tl !== o) return; o.f.push(performance.now()); requestAnimationFrame(f); }; requestAnimationFrame(f); addEventListener('resize', () => window.__tl === o && o.r.push(performance.now())); })()`);
 const seen = p => p.ev(`(() => { const o = window.__tl; window.__tl = null; if (!o || !o.r.length) return null; const r = o.r[0], a = o.f.filter(t => t > r).map(t => Math.round(t - r)); return { sizes: o.r.map(t => Math.round(t - r)), frames: a.slice(0, 10), total: a.length }; })()`);
+/** 재생 화면이 올라오고(go) 내려가는 움직임: 부른 때부터 처음 움직인 때 · 다 온 때(ms) · 그사이 장면 수 · 가장 길었던 장면 사이 */
+const sheet = (p, go) => p.ev(`new Promise(done => { const b = document.getElementById('player'), r = [], t0 = performance.now();
+  const at = () => Math.round(performance.now() - t0), y = () => b.hidden || getComputedStyle(b).display === 'none' ? 9999 : Math.round(b.getBoundingClientRect().top);
+  const f = () => { r.push([at(), y()]); if (at() < 4000) { requestAnimationFrame(f); return; }
+    const end = r[r.length - 1][1], k = r.findIndex((v, i) => r.slice(i).every(w => Math.abs(w[1] - end) <= 1)), m = r.slice(0, k + 1), g = m.slice(1).map((v, i) => v[0] - m[i][0]);
+    done({ first: (m.find(v => v[1] !== m[0][1]) || m[0])[0], rest: m[k][0], frames: g.length, gap: Math.max(0, ...g) }); };
+  requestAnimationFrame(f); __ullim.${go ? 'openPlayer' : 'closePlayer'}(); })`);
 /** 앱 · 화면 엔진(렌더러)이 무너진 기록 */
 const crashes = () => {
   let l = ''; try { l = adb('logcat', '-d', '-b', 'crash', '-v', 'raw'); } catch (e) { return ''; }
@@ -174,7 +182,7 @@ const T = {
     check('foreground_service', /isForeground=true/.test(svc), svc.slice(0, 600));
     if (SDK >= 34) check('service_type_media', /types=(?:(?:0x)?0*2\b|.*mediaPlayback)/i.test(svc), (svc.match(/isForeground.*/) || [])[0]);
     await c.p.ev("__ullim.go('home')"); await sleep(1200); shot('02-home');
-    await c.p.ev('__ullim.openPlayer()'); await sleep(1500); shot('03-player');
+    result.info.firstOpen = await sheet(c.p, true); shot('03-player');            // 켜고 처음 여는 재생 화면
     await c.p.ev("__ullim.setPlayerTab('lyr')"); await sleep(1500); shot('04-lyrics');
     await c.p.ev('__ullim.closePlayer()'); await sleep(700);
     await c.p.ev("__ullim.go('fx')"); await sleep(700); shot('05-fx');
@@ -264,6 +272,7 @@ const T = {
     result.info.resumed = { at, now: await c.p.ev('[__ullim.engine.deck.a.currentTime, __ullim.engine.deck.track && __ullim.engine.deck.track.key]') };
     // 이어 튼 뒤 알림 · 위젯도 '재생 중'인지 (앨범 그림이 늦게 닿으며 옛 '멈춤'으로 되돌리던 일이 있었음)
     await sleep(2000); check('session_after_resume', playing(), media());
+    { const real = await c.p.ev('__ullim.engine.deck.a.currentTime') * 1000, m = media(); result.info.resumed.session = Math.round(m.pos - real); check('position_after_resume', Math.abs(m.pos - real) < 3000, { real, m }); }      // 잠금 화면 · 위젯의 위치도 이어 튼 자리부터
     await home(); check('widget_after_resume', !!await until(() => btn('일시정지'), 6000, 900)); shot('45-widget-resumed');
   },
   /** 떠 있는 작은 창 (가사) */
@@ -275,7 +284,9 @@ const T = {
     check('pip_playing', await c.p.ev('!__ullim.engine.deck.a.paused')); await fits('pip_auto_fits');
     await launch(); await sleep(1500); check('pip_back_to_app', await until(() => c.p.ev("getComputedStyle(document.querySelector('.app')).display !== 'none'"), 6000)); shot('51-pip-back');
     await c.p.ev("__ullim.S.pipAuto = false; UllimAndroid.pip('manual'); __ullim.closePlayer()"); await sleep(600);
-    await c.p.ev("UllimAndroid.pip('enter')"); await sleep(3500); shot('52-pip-now'); check('pip_enter', await c.p.ev("getComputedStyle(document.querySelector('.app')).display === 'none'")); await fits('pip_enter_fits'); await launch(); await sleep(1000);
+    // 단추로 띄울 때: 창이 줄어들기 전에 이미 작은 창 모습인지 (늦으면 줄어드는 동안 앱 화면이 비침)
+    const t = result.info.pipIn = await c.p.ev("(async () => { const t0 = performance.now(), d = document.documentElement, w = innerWidth, at = () => Math.round(performance.now() - t0), o = { w }; UllimAndroid.pip('enter'); while (at() < 9000 && !(o.look && o.small)) { if (!o.look && d.classList.contains('pip')) o.look = at() || 1; if (!o.small && innerWidth !== w) o.small = at(); await new Promise(r => setTimeout(r, 8)); } o.now = innerWidth; return o; })()");
+    check('pip_look_first', t.look && t.small && t.look <= t.small, t); await sleep(1500); shot('52-pip-now'); check('pip_enter', await c.p.ev("getComputedStyle(document.querySelector('.app')).display === 'none'")); await fits('pip_enter_fits'); await launch(); await sleep(1000);
   },
   /** 뒤로 가기: 앱 안에서는 앞 화면으로, 처음 화면에서는 홈으로 (소리는 이어짐) */
   async back(c) {
@@ -347,6 +358,9 @@ const T = {
       await p.ev('__ullim.openPlayer()'); await seek(2); await sleep(3000); r.player = await load();
       sh('settings put system accelerometer_rotation 0'); await watch(p); sh('settings put system user_rotation 1'); await sleep(5000); r.turn = await seen(p); sh('settings put system user_rotation 0'); await sleep(2500);
       await p.ev('__ullim.closePlayer()'); await sleep(1500);
+      const mv = { open: [], close: [] }, mid = l => Object.fromEntries(Object.keys(l[0]).map(k => [k, l.map(x => x[k]).sort((a, b) => a - b)[l.length >> 1]]));
+      for (let k = 0; k < 3; k++) for (const w of ['open', 'close']) { mv[w].push(await sheet(p, w === 'open')); await sleep(300); }
+      r.open = mid(mv.open); r.close = mid(mv.close);
       await home(); await seek(2); await sleep(3000); r.background = await load(15, true);
       await seek(-4); r.change = await load(15, true);
       sh('input keyevent KEYCODE_SLEEP'); await seek(2); await sleep(4000); r.screenOff = await load(15, true); await wake();

@@ -140,6 +140,8 @@ def back_preview(b):
     pg.context.close()
 
 
+def keep(pg, name):
+    if os.environ.get('SHOTS'): pg.screenshot(path=f"{os.environ['SHOTS']}/{name}.png")
 def pip_and_sleep(b):
     pg, cdp = page(b, 412, 915, pre="window.__fakeInsets = { t: 44, r: 0, b: 20, l: 0 };")
     ev = pg.evaluate
@@ -150,7 +152,12 @@ def pip_and_sleep(b):
     ev("__ullim.openPlayer('lyr')"); settle(pg); pg.wait_for_function("document.querySelectorAll('#lyBody .ly').length > 5", timeout=6000)
     ev("__ullimCommand('seek', '5000')"); time.sleep(.5)
     check('lyric_line', ev("(document.querySelector('.ly.on') || {}).textContent") == '가사 줄 3', ev("(document.querySelector('.ly.on') || {}).textContent"))
-    pg.set_viewport_size({'width': 300, 'height': 169}); ev('__ullimPip(true)'); time.sleep(.5)
+    # 줄어드는 동안(창은 아직 큼): 맨 위 2:1 자리에 작은 창 모습 그대로 → 다 줄어들어도 글자 · 그림의 자리가 (너비에 견줘) 같음
+    ev('__ullimPip(true)'); time.sleep(.5); boxes = "['pipL1', 'pipS', 'pipArt', 'pipFill'].map(k => { const r = document.getElementById(k).parentNode.id === 'pip' || k !== 'pipFill' ? document.getElementById(k).getBoundingClientRect() : document.getElementById(k).parentNode.getBoundingClientRect(); return [r.left, r.top, r.height].map(v => v / innerWidth); })"
+    big = ev(boxes); check('pip_grow_box', ev("(r => r.top === 0 && Math.abs(r.height - innerWidth / 2) < 1)(document.getElementById('pip').getBoundingClientRect())")); keep(pg, 'pip-big')
+    pg.set_viewport_size({'width': 206, 'height': 103}); time.sleep(.3); small = ev(boxes); keep(pg, 'pip-small')
+    check('pip_grow_same', max(abs(x - y) for u, v in zip(big, small) for x, y in zip(u, v)) < 0.03, [big, small])
+    pg.set_viewport_size({'width': 300, 'height': 169}); time.sleep(.5)
     check('pip_shows_lyrics', ev("document.getElementById('pipL1').textContent").startswith('가사 줄'), ev("document.getElementById('pipL1').textContent"))
     check('pip_hides_app', ev("getComputedStyle(document.querySelector('.app')).display") == 'none')
     a = ev("document.getElementById('pipL1').textContent"); time.sleep(2.3)
@@ -260,6 +267,20 @@ def song_change(b):
     pg.context.close()
 
 
+def position(b):
+    """곡 안에서 자리를 옮기면 알림 · 잠금 화면 · 위젯의 위치도 바로: '이전 곡'(처음부터), 이어 듣기(중간부터)"""
+    pg, cdp = page(b, 412, 915)
+    ev = pg.evaluate
+    last = "(n => ({ pos: n.position, playing: n.playing, real: Math.round(__ullim.engine.deck.a.currentTime * 1000) }))(__np[__np.length - 1])"
+    held = '__ullim.P.lastPush = Date.now()'                        # 30초마다 맞추는 것이 끼어들지 않게
+    ev('__ullim.playIndex(0)'); pg.wait_for_function('__ullim.engine.deck.a.currentTime > .3 && __ullim.engine.deck.a.duration > 5', timeout=6000)
+    ev(f"{held}; __ullimCommand('seek', '8000')"); time.sleep(.4); r = ev(last); check('seek_position', 7500 < r['pos'] < 9500, r)
+    ev(f"{held}; __ullimCommand('prev')"); time.sleep(.5); r = ev(last); check('prev_restarts_position', r['pos'] < 1200 and r['playing'], r)
+    ev(f'{held}; void __ullim.playIndex(1, {{ startAt: 7 }})'); pg.wait_for_function('!__ullim.engine.deck.a.paused && __ullim.engine.deck.a.currentTime > 7.4', timeout=6000); r = ev(last); check('resume_position', r['pos'] > 6500 and r['playing'], r)
+    check('position_no_errors', not pg.errs, pg.errs[:3])
+    pg.context.close()
+
+
 def layouts(b):
     """화면 크기마다: 가로로 넘치지 않고, 재생 화면의 단추가 모두 화면 안에"""
     for name, w, h in (('phone', 412, 915), ('small', 344, 720), ('fold', 820, 900), ('fold_land', 880, 700), ('land', 880, 400), ('flip_cover', 400, 370), ('popup', 380, 460), ('tablet', 1280, 800)):
@@ -298,7 +319,7 @@ def quiet(b):
     pg.context.close()
 
 
-PARTS = {f.__name__: f for f in (gestures, back_preview, pip_and_sleep, remote, song_change, layouts, quiet)}
+PARTS = {f.__name__: f for f in (gestures, back_preview, pip_and_sleep, remote, song_change, position, layouts, quiet)}
 if __name__ == '__main__':
     only = sys.argv[2:] or list(PARTS)
     with sync_playwright() as p:
