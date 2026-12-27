@@ -77,7 +77,7 @@ async function waitClosed(app, ms = 8000) {
   }, SHA);
   ok(Object.values(bad).every(v => v === 'rejected'), 'bad requests rejected ' + JSON.stringify(bad));
   ok(!fs.existsSync(path.join(updDir, 'Ullim-Setup-9.9.8.exe')) && !fs.existsSync(path.join(updDir, 'Ullim-Setup-9.9.8.exe.part')), 'failed downloads leave no files');
-  await sleep(4500);
+  for (let k = 0; k < 40 && fs.existsSync(path.join(updDir, 'Ullim-Setup-1.0.0.exe')); k++) await sleep(200);      // 시작 5초 뒤에 치움
   ok(!fs.existsSync(path.join(updDir, 'Ullim-Setup-1.0.0.exe')) && !fs.existsSync(path.join(updDir, 'Ullim-Setup-9.9.9.exe.part')) && fs.existsSync(f), 'startup cleanup removed old + partial files, kept the new one');
 
   /* 3) 닫을 때 조용히 설치 (/S) */

@@ -24,6 +24,7 @@ jobs:
       fail-fast: false
       matrix:
         api: ['37', '34']
+        audio: ['none', 'pa']
     steps:
       - uses: actions/checkout@v5
       - name: KVM
@@ -45,6 +46,8 @@ jobs:
           ls -la ./*.apk
       - name: 가상 기기 켜기
         timeout-minutes: 15
+        env:
+          EMU_AUDIO: ${{ matrix.audio }}
         run: bash test/android_emulator.sh
       - name: 시험
         timeout-minutes: 25
@@ -52,11 +55,14 @@ jobs:
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
           bash test/android_songs.sh
           OUT=out PARTS="$(cat test/android_parts 2>/dev/null || true)" node test/android_device.mjs new.apk old.apk
+      - name: 로그에 남기기 (무너진 기록 · 콘솔 · 그림)
+        if: always()
+        run: bash test/android_report.sh
       - name: 그림 · 기록
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: android-${{ matrix.api }}
+          name: android-${{ matrix.api }}-${{ matrix.audio }}
           path: |
             out
             emulator.log

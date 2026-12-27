@@ -3,7 +3,7 @@
 (() => {
   const log = window.__bridge = [];
   const note = (k, ...a) => { log.push([k, ...a]); };
-  const sys = Object.assign({ sdk: 37, oneui: '9.0', name: 'Galaxy S26', live: 'on', pip: true, widgets: true, lockWidget: true, coverWidget: false, tiles: true, handoff: true, haptic: true, eyeDropper: true }, window.__fakeSys || {});
+  const sys = Object.assign({ sdk: 37, oneui: '9.0', name: 'Galaxy S26', live: 'on', promoted: true, pip: true, widgets: true, lockWidget: true, coverWidget: false, tiles: true, handoff: true, haptic: true, eyeDropper: true }, window.__fakeSys || {});
   window.__readyCalled = false;
   window.__np = [];
   window.UllimAndroid = {

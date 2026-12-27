@@ -88,7 +88,8 @@ const cpu = () => {
 };
 const frames = () => +(sh(`dumpsys gfxinfo ${PKG}`).match(/Total frames rendered: (\d+)/) || [])[1] || 0;
 const load = async (sec = 15) => { const a = cpu(), f = frames(), t = Date.now(); await sleep(sec * 1000); const s = (Date.now() - t) / 1000; return { cpu: +((cpu() - a) / 10 / s).toFixed(1), fps: +((frames() - f) / s).toFixed(1) }; };
-const crashes = () => { const l = adb('logcat', '-d', '-b', 'crash'); return l.includes(PKG) ? l.slice(0, 3000) : ''; };
+/** 앱 · 화면 엔진(렌더러)이 무너진 기록 */
+const crashes = () => { let l = ''; try { l = adb('logcat', '-d', '-b', 'crash'); } catch (e) { return ''; } return l.includes(PKG) || /webview.*sandboxed_process/.test(l) ? l.slice(0, 2500) : ''; };
 const wake = async () => { sh('input keyevent KEYCODE_WAKEUP'); sh('wm dismiss-keyguard'); await sleep(900); };
 
 async function install(apk) {
@@ -280,12 +281,12 @@ for (const [k, f] of Object.entries(T)) {
   if (ONLY.length && !ONLY.includes(k) && k !== 'boot') continue;
   const t = Date.now(); console.log(`[${k}]`);
   try { await f(ctx); } catch (e) { check(k + '_ran', false, String(e.stack || e).slice(0, 700)); shot('fail-' + k); try { await wake(); await launch(); ctx.p && ctx.p.close(); ctx.p = await Page.open(15000); } catch (x) { /* 다음 것으로 */ } }
-  const cr = crashes(); if (cr) { check(k + '_no_crash', false, cr); adb('logcat', '-b', 'crash', '-c'); }
+  const cr = crashes(); if (cr) { check(k + '_no_crash', false, cr); sh('logcat -b crash -c'); }
   if (ctx.p && ctx.p.errs.length) { check(k + '_no_js_errors', false, ctx.p.errs.slice(0, 3)); ctx.p.errs = []; }
   console.log(`   ${((Date.now() - t) / 1000).toFixed(0)}s`);
 }
 writeFileSync(`${OUT}/result.json`, JSON.stringify(result, null, 1));
-writeFileSync(`${OUT}/logcat.txt`, adb('logcat', '-d', '-t', '6000'));
+try { writeFileSync(`${OUT}/logcat.txt`, adb('logcat', '-d', '-t', '6000')); } catch (e) { /* 기기가 꺼짐 */ }
 console.log(JSON.stringify(result.info, null, 1));
 console.log(result.bad.length ? `FAIL ${result.bad.join(', ')}` : `android device ok (${result.ok.length})`);
 process.exit(result.bad.length ? 1 : 0);
