@@ -410,7 +410,7 @@ const T = {
     sh('rm -f /data/anr/trace_*');
   },
   /** (잠깐) 닫기 시작할 때 무엇이 다시 그려지는지 */
-  async why4(c) {
+  async why5(c) {
     const p = c.p; await launch(); await p.ev("__ullim.go('home')"); await p.ev('__ullim.playIndex(0)'); await sleep(3000);
     const layers = new Map(); let ev = [], end = () => 0;
     p.hook = o => { if (o.method === 'Tracing.dataCollected') ev.push(...o.params.value); else if (o.method === 'Tracing.tracingComplete') end(); else if (o.method === 'LayerTree.layerTreeDidChange') for (const l of o.params.layers || []) layers.set(String(l.layerId), l); };
@@ -427,20 +427,13 @@ const T = {
     };
     const css = t => p.ev(`(() => { const w = window.__ws = window.__ws || new CSSStyleSheet(); if (!document.adoptedStyleSheets.includes(w)) document.adoptedStyleSheets = [...document.adoptedStyleSheets, w]; w.replaceSync(${JSON.stringify(t)}); })()`);
     const seek = () => p.ev('(() => { __ullim.engine.deck.a.currentTime = 2; })()'), med = l => Object.fromEntries(Object.keys(l[0]).map(k => [k, l.map(x => x[k]).sort((a, b) => a - b)[l.length >> 1]]));
-    // inert: 1.4.0 의 앞 판처럼 다 열리면 밑의 화면에 inert 를 달고 닫기 시작할 때 뗌 (같은 장면 안에서)
-    await p.ev(`(() => { let was = document.body.classList.contains('pl-open'); new MutationObserver(() => { const on = document.body.classList.contains('pl-open'); if (on === was) return; was = on;
-      if (window.__in) for (const k of ['main', 'bnav', 'pbar']) document.getElementById(k).inert = on; }).observe(document.body, { attributes: true, attributeFilter: ['class'] }); })()`);
-    const VAR = { now: ['', 0], inert: ['', 1], noamb: ['.ambient { display: none !important }', 0], now2: ['', 0], inert2: ['', 1] };
-    for (const [k, [t, on]] of Object.entries(VAR)) {
-      await css(t); await p.ev(`(() => { window.__in = ${on}; })()`); await seek(); await sleep(800); const o = { open: [], close: [] };
-      for (let n = 0; n < 9; n++) for (const w of ['open', 'close']) { o[w].push(await flow(p, w === 'open')); await sleep(300); }
-      console.log('  ', k.padEnd(8), JSON.stringify({ open: med(o.open), close: med(o.close) }), 'close gaps', o.close.map(x => x.gap).join(','), 'open gaps', o.open.map(x => x.gap).join(','));
+    const VAR = { base: '', noshadow: '.pl-art { box-shadow: none !important }', nobg: '.pl-bg i { display: none !important }', nocanvas: '.player canvas { display: none !important }', noart: '.pl-art { display: none !important }',
+      noscale: '.pl-art { transform: none !important }', opaque: '.player { opacity: 1 !important }', bare: '.pl-art, .pl-bg i, .player canvas { display: none !important }', base2: '' };
+    for (const [k, t] of Object.entries(VAR)) {
+      await css(t); await seek(); await sleep(800); const o = { open: [], close: [] };
+      for (let n = 0; n < 8; n++) for (const w of ['open', 'close']) { o[w].push(await flow(p, w === 'open')); await sleep(300); }
+      console.log('  ', k.padEnd(8), JSON.stringify(med(o.open)), '닫기', JSON.stringify(med(o.close)), '여는 틈', o.open.map(x => x.gap).join(','), '첫', o.open.map(x => x.first).join(','));
     }
-    await p.ev('(() => { window.__in = 0; })()'); await css('');
-    await seek(); await p.ev('__ullim.openPlayer()'); await sleep(2500); await rasters('닫기', '__ullim.closePlayer();'); await sleep(800); await rasters('열기', '__ullim.openPlayer();'); await rasters('다시 닫기', '__ullim.closePlayer();'); await sleep(500); await rasters('홈에서 가만히 3초', '0;', 3000);
-    const hm = { fill: [], nofill: [] };
-    for (let n = 0; n < 4; n++) for (const k of ['fill', 'nofill']) { await css(k === 'fill' ? '' : '.pprog .fill { will-change: auto !important }'); await seek(); await sleep(1500); hm[k].push((await load(9)).cpu); }
-    console.log('   홈에서 재생 중 CPU', JSON.stringify(hm));
     p.hook = null; await p.send('LayerTree.disable'); await p.send('DOM.disable');
   },
   /** 자판이 올라오면 */
