@@ -49,6 +49,7 @@
 * { box-sizing: border-box; }
 html { overscroll-behavior: none; }
 html.asleep *, html.asleep *::before, html.asleep *::after { animation-play-state: paused !important; }      /* 안 보이는 동안 물결 표시 등도 멈춤 */
+html.swap *, html.swap *::before, html.swap *::after { transition-property: transform, opacity !important; }      /* 밝게 ↔ 어둡게: 색은 한 번에 (js applyTheme) */
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.45 var(--font); -webkit-font-smoothing: antialiased; }
 body { overflow: hidden; -webkit-tap-highlight-color: transparent; user-select: none; }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
@@ -400,12 +401,13 @@ body.editing .toast { bottom: calc(var(--bar-h) + var(--gap) * 2 + 68px); }
 .player.show { will-change: transform, opacity; }      /* 층을 처음부터 따로: 움직이기 시작할 때 · 끝날 때 화면만 한 그림을 다시 그리지 않게 */
 /* 배경: 색이 다른 두 층의 투명도만 바꿔 곡마다 부드럽게 (js paintPlayerBg) */
 .pl-bg { position: absolute; inset: 0; pointer-events: none; background: var(--bg); isolation: isolate; }
+/* 둥근 색 번짐은 색이 있는 넓이에만 칠함: 왼쪽 위는 높이의 56%, 오른쪽은 60% × 66% 안에서 다 사라진다(오른쪽 끝에 틈이 안 생기게 2% 넘쳐 둠) → 열 때 칠하는 넓이가 3분의 1쯤 줄어듦 */
 .pl-bg i { --c: var(--accent); position: absolute; inset: 0; opacity: 0;
-  background: radial-gradient(90% 60% at 28% 8%, color-mix(in srgb, var(--c) 52%, transparent), transparent 78%),
-              radial-gradient(70% 46% at 96% 30%, color-mix(in srgb, var(--c) 26%, transparent), transparent 76%),
+  background: radial-gradient(90% 107.143% at 28% 14.286%, color-mix(in srgb, var(--c) 52%, transparent), transparent 78%) 0 0 / 100% 56% no-repeat,
+              radial-gradient(116.667% 69.697% at 90% 45.455%, color-mix(in srgb, var(--c) 26%, transparent), transparent 76%) 105% 0 / 60% 66% no-repeat,
               linear-gradient(180deg, color-mix(in srgb, var(--c) 30%, var(--bg)) 0%, color-mix(in srgb, var(--c) 9%, var(--bg)) 100%); }
 :root[data-theme="light"] .pl-bg i {
-  background: radial-gradient(90% 60% at 28% 8%, color-mix(in srgb, var(--c) 30%, transparent), transparent 78%),
+  background: radial-gradient(90% 107.143% at 28% 14.286%, color-mix(in srgb, var(--c) 30%, transparent), transparent 78%) 0 0 / 100% 56% no-repeat,
               linear-gradient(180deg, color-mix(in srgb, var(--c) 16%, var(--bg)) 0%, color-mix(in srgb, var(--c) 5%, var(--bg)) 100%); }
 .pl-top { position: relative; display: flex; align-items: center; gap: 6px; padding: 10px 14px 0; }
 .pl-from { flex: 1; min-width: 0; display: grid; text-align: center; padding: 4px; border-radius: 12px; }
@@ -722,8 +724,8 @@ html.sheeting .pl-art { transform-origin: 0 0; }      /* 미니 플레이어의 
     grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: 1fr; grid-template-areas: "info ctrl"; column-gap: 4px; padding: 0 8px 0 6px;
   }
   .pbar .seek, .pbar .tail, .pbar .dk { display: none; }
-  .pprog { display: block; position: absolute; left: 18px; right: 18px; bottom: 4px; height: 2px; border-radius: 2px; background: var(--track); overflow: hidden; }
-  .pprog .fill { height: 100%; background: var(--text); transform-origin: left center; transform: scaleX(0); }
+  .pprog { display: block; position: absolute; left: 18px; right: 18px; bottom: 4px; height: 2px; border-radius: 2px; background: var(--track); }
+  .pprog .fill { height: 100%; border-radius: inherit; background: var(--text); transform-origin: left center; transform: scaleX(0); will-change: transform; }      /* 1초에 한 번 늘어날 때 유리 막대를 새로 그리지 않게 제 층으로 */
   .pinfo { padding: 4px; gap: 10px; }
   .pinfo:hover { background: none; }
   .art { width: 46px; height: 46px; border-radius: 13px; }

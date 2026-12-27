@@ -21,7 +21,8 @@ def check(name, ok, info=''):
 
 def launch(p):
     exe = '/opt/pw-browsers/chromium'
-    return p.chromium.launch(args=['--autoplay-policy=no-user-gesture-required'], **({'executable_path': exe} if os.path.exists(exe) else {}))
+    # ImplicitRootScroller: 안드로이드의 크롬처럼 온 화면을 채운 스크롤 상자를 '화면의 스크롤'로 침 (covered 시험이 휴대폰과 같은 층으로 돌게)
+    return p.chromium.launch(args=['--autoplay-policy=no-user-gesture-required', '--enable-blink-features=ImplicitRootScroller'], **({'executable_path': exe} if os.path.exists(exe) else {}))
 
 
 def page(b, w, h, *, phone=True, scale=1, pre='', reduced=False):
@@ -103,6 +104,40 @@ def gestures(b):
     ind = ev("(() => { const a = document.getElementById('navInd').getBoundingClientRect(), b = document.querySelector('.bnav button[data-go=eq]').getBoundingClientRect(); return Math.abs(a.left + a.width / 2 - b.left - b.width / 2); })()")
     check('nav_indicator_moves', ind < 3, ind)
     check('no_errors', not pg.errs, pg.errs[:3])
+    pg.context.close()
+
+
+def sheet_motion(b):
+    """투명도 움직임은 정말 비치는 동안에만 걸리고(걸려 있는 내내 합성기가 가려진 화면 · 유리까지 그림) 자리와 어긋나지 않음.
+       내려가는 동안에도 밑의 메뉴가 눌리고, 움직이는 화면을 손으로 잡으면 그 자리에서 이어짐"""
+    pg, cdp = page(b, 412, 915)
+    ev = pg.evaluate
+    frames = """what => new Promise(done => {
+        const box = document.getElementById('player'), travel = document.getElementById('pbar').getBoundingClientRect().top, out = [], t0 = performance.now();
+        const f = () => {
+            const t = performance.now() - t0, cs = getComputedStyle(box), y = cs.transform === 'none' ? 0 : new DOMMatrix(cs.transform).m42;
+            if (box.hidden || t > 900) { done(out); return; }
+            out.push({ t: Math.round(t), q: +(1 - y / travel).toFixed(3), o: +cs.opacity, fade: box.getAnimations().some(a => a.effect.getKeyframes().some(k => 'opacity' in k)), nav: !!document.elementFromPoint(60, innerHeight - 40).closest('#bnav') });
+            requestAnimationFrame(f);
+        };
+        __ullim[what + 'Player'](); f(); })"""
+    for what in ('open', 'close'):
+        s = ev(frames, what); settle(pg)
+        off = [x for x in s if abs(x['o'] - min(1, max(0, (x['q'] - .02) * 4.7))) > .03]
+        check(what + '_fade_in_step', len(s) > 8 and any(x['o'] < .9 for x in s) and not off, (len(s), off[:3]))
+        idle = [x for x in s if x['fade'] and .45 < x['q'] < .95]; check(what + '_fade_only_while_seen', any(.45 < x['q'] < .95 for x in s) and not idle, idle[:3])
+    check('close_leaves_soon', s[-1]['t'] < 560, s[-1]); check('close_frees_bars', any(x['nav'] and x['q'] > .1 for x in s), [(x['t'], x['q']) for x in s][::4])
+    ev('__ullim.openPlayer()'); settle(pg); ev('__ullim.closePlayer()'); time.sleep(.16)
+    x, y = ev("(() => { const r = document.querySelector('.bnav button[data-go=fx]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
+    pg.touchscreen.tap(x, y); settle(pg); time.sleep(.3); check('tap_menu_while_closing', ev('__ullim.NAV.view') == 'fx', ev('__ullim.NAV.view'))
+    catch = """from => { const box = document.getElementById('player'), node = from === 'mini' ? document.getElementById('pinfo') : box, y = () => new DOMMatrix(getComputedStyle(box).transform).m42;
+        const T = cy => new Touch({ identifier: 1, target: node, clientX: 206, clientY: cy }), go = (type, cy) => node.dispatchEvent(new TouchEvent(type, { bubbles: true, touches: type === 'touchend' ? [] : [T(cy)], changedTouches: [T(cy)] }));
+        const a = y(), to = from === 'mini' ? 488 : 512; go('touchstart', 500); go('touchmove', to); const c = y(); go('touchend', to); return [Math.round(a), Math.round(c)]; }"""
+    ev('__ullim.openPlayer()'); time.sleep(.13); a, c = ev(catch, 'player'); check('catch_while_opening', a > 20 and abs(a - c) < 4, (a, c)); settle(pg)
+    ev('__ullim.openPlayer()'); settle(pg); ev('__ullim.closePlayer()'); time.sleep(.13); a, c = ev(catch, 'mini'); check('catch_while_closing', a > 20 and abs(a - c) < 4, (a, c)); settle(pg)
+    if ev('__ullim.PL.open'): ev('__ullim.closePlayer()'); settle(pg)
+    check('sheet_ends_clean', ev("(n => n.hidden && !n.style.transform && !n.style.opacity && !n.style.pointerEvents && !n.getAnimations().length)(document.getElementById('player'))"))
+    check('sheet_motion_no_errors', not pg.errs, pg.errs[:3])
     pg.context.close()
 
 
@@ -282,22 +317,39 @@ def position(b):
 
 
 def covered(b):
-    """재생 화면이 덮은 동안 밑의 화면은 누르거나 낭독되지 않게만(inert) 하고 그림은 남겨 둠 → 닫기 시작할 때 다시 그리는 조각이 몇 개 안 됨 (숨겼다 보이면 화면 하나를 통째로)"""
-    under = "(ids => ids.map(i => { const n = document.getElementById(i); return [i, n.inert, getComputedStyle(n).visibility]; }))"
+    """재생 화면이 덮은 동안 밑의 화면은 낭독도 Tab 도 닿지 않지만 그림과 층은 그대로 → 다 열린 때 · 닫기 시작할 때 다시 그리는 조각이 몇 개 안 됨
+       (숨기거나 inert 를 달면 스크롤 상자가 꺼져 온 화면을 새로 그림)"""
+    under = "(ids => ids.map(i => { const n = document.getElementById(i); return [i, n.getAttribute('aria-hidden'), n.inert, getComputedStyle(n).visibility]; }))"
     for w, h, phone in ((412, 915, True), (1280, 800, False)):
         pg, cdp = page(b, w, h, phone=phone, scale=2 if phone else 1)
         ev, k = pg.evaluate, 'phone' if phone else 'pc'
         ids = ['main', 'bnav', 'pbar'] if phone else ['main', 'side']
-        ev('__ullim.openPlayer()'); settle(pg); pg.wait_for_timeout(400)
-        r = ev(f'{under}({json.dumps(ids)})'); check(k + '_under_inert', all(x[1] and x[2] == 'visible' for x in r), r)
-        if not phone: check('pc_bar_stays', ev("!document.getElementById('pbar').inert"))
-        pg.wait_for_timeout(1500); f = os.path.join(os.environ.get('TMPDIR', '/tmp'), f'ullim_trace_{os.getpid()}.json')
-        b.start_tracing(page=pg, path=f, categories=['cc', 'devtools.timeline', 'blink.user_timing']); pg.wait_for_timeout(200)
-        ev("(() => { performance.mark('GO'); __ullim.closePlayer(); })()"); pg.wait_for_timeout(500); b.stop_tracing()
-        e = json.load(open(f))['traceEvents']; os.remove(f); t0 = next(x['ts'] for x in e if x['name'] == 'GO')
-        n = sum(x['name'] == 'RasterTask' and x.get('ph') == 'X' and 0 <= x['ts'] - t0 < 120000 for x in e)
-        check(k + '_close_redraws_little', n <= 9, n)
-        settle(pg); pg.wait_for_timeout(200); r = ev(f'{under}({json.dumps(ids)})'); check(k + '_under_back', not any(x[1] for x in r), r)
+        ev("__ullim.go('home'); document.getElementById('viewHome').style.minHeight = '1600px'"); pg.wait_for_timeout(1200)      # 밀 것이 있어야 스크롤 상자
+
+        def redraws(js, wait, start, end):
+            f = os.path.join(os.environ.get('TMPDIR', '/tmp'), f'ullim_trace_{os.getpid()}.json')
+            b.start_tracing(page=pg, path=f, categories=['cc', 'devtools.timeline', 'blink.user_timing']); pg.wait_for_timeout(200)
+            ev(f"(() => {{ performance.mark('GO'); {js} }})()"); pg.wait_for_timeout(wait); b.stop_tracing()
+            e = json.load(open(f))['traceEvents']; os.remove(f); t0 = next(x['ts'] for x in e if x['name'] == 'GO')
+            return sum(x['name'] == 'RasterTask' and x.get('ph') == 'X' and start * 1000 <= x['ts'] - t0 < end * 1000 for x in e)
+        n = redraws('__ullim.openPlayer();', 1500, 350, 1300); check(k + '_open_ends_quietly', n <= 8, n)
+        r = ev(f'{under}({json.dumps(ids)})'); check(k + '_under_hidden_from_readers', all(x[1:] == ['true', False, 'visible'] for x in r), r)
+        if not phone: check('pc_bar_stays', ev("!document.getElementById('pbar').hasAttribute('aria-hidden')"))
+        n = redraws('__ullim.closePlayer();', 500, 0, 120); check(k + '_close_redraws_little', n <= 5, n)
+        settle(pg); pg.wait_for_timeout(200); r = ev(f'{under}({json.dumps(ids)})'); check(k + '_under_back', all(x[1:] == [None, False, 'visible'] for x in r), r)
+        # 글쇠: 누른 것이 밑에 남지 않고, Tab 을 아무리 눌러도 덮인 곳에는 안 들어감
+        ev("document.querySelector('#main button:not([hidden])').focus()"); ev('__ullim.openPlayer()'); settle(pg); pg.wait_for_timeout(400)
+        r = ev("document.activeElement === document.body"); check(k + '_focus_leaves_under', r, ev('document.activeElement.outerHTML.slice(0, 90)'))
+        at = []
+        for _ in range(26):
+            pg.keyboard.press('Tab'); at.append(ev("(n => n === document.body ? '-' : n.closest('#player') ? 'player' : (n.closest('[aria-hidden]') || n.closest('#pbar, .toast, .modal') || n).id)(document.activeElement)"))
+        check(k + '_tab_stays_out', at.count('player') > 5 and not set(at) - ({'player', '-'} if phone else {'player', '-', 'pbar'}), at)
+        ev('__ullim.closePlayer()'); settle(pg); r = ev(f'{under}({json.dumps(ids)})'); check(k + '_under_back_after_tab', all(x[1:] == [None, False, 'visible'] for x in r), r)
+        # 밝게 ↔ 어둡게: 색을 한 번에 바꿈 (0.2초 물들이기가 켜져 있으면 그동안 온 화면을 장면마다 다시 그림)
+        r = ev("""(async () => { __ullim.openPlayer(); await new Promise(r => setTimeout(r, 900)); const out = [];
+            for (const t of ['light', 'dark']) { __ullim.S.theme = t; __ullim.applyTheme(); document.body.offsetWidth; const a = document.getAnimations().filter(x => x.transitionProperty && !/transform|opacity/.test(x.transitionProperty)).length;
+                await new Promise(r => setTimeout(r, 300)); out.push([document.documentElement.dataset.theme, a, document.documentElement.classList.contains('swap')]); } __ullim.closePlayer(); return out; })()""")
+        check(k + '_theme_at_once', r == [['light', 0, False], ['dark', 0, False]], r); settle(pg)
         check(k + '_covered_no_errors', not pg.errs, pg.errs[:3])
         pg.context.close()
 
@@ -315,9 +367,9 @@ def layouts(b):
         check(f'{name}_no_overflow', not over, over)
         for tab in ('null', "'queue'", "'lyr'"):
             ev(f'__ullim.openPlayer({tab})'); settle(pg); ev(f'__ullim.setPlayerTab({tab})'); time.sleep(.35)
-            out = ev("""[...document.querySelectorAll('.pl-ctrl button, .pl-tabs button, .pl-foot .rb, .pbar .play')].filter(n => n.offsetParent && !n.closest('[inert]')).map(n => { const r = n.getBoundingClientRect(); return [n.id || n.title || n.textContent, r.left, r.top, r.right, r.bottom, r.width]; }).filter(r => r[1] < -1 || r[2] < -1 || r[3] > innerWidth + 1 || r[4] > innerHeight + 1 || r[5] < 20)""")
+            out = ev("""[...document.querySelectorAll('.pl-ctrl button, .pl-tabs button, .pl-foot .rb, .pbar .play')].filter(n => n.offsetParent && !n.closest('[aria-hidden]')).map(n => { const r = n.getBoundingClientRect(); return [n.id || n.title || n.textContent, r.left, r.top, r.right, r.bottom, r.width]; }).filter(r => r[1] < -1 || r[2] < -1 || r[3] > innerWidth + 1 || r[4] > innerHeight + 1 || r[5] < 20)""")
             check(f'{name}_player_{tab}_fits', not out, out[:3])
-            hit = ev("""(() => { const p = [...document.querySelectorAll('.pl-ctrl .play, .pbar .play')].find(n => n.offsetParent && !n.closest('[inert]') && n.getBoundingClientRect().width > 20); if (!p) return 'none'; const r = p.getBoundingClientRect(); const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return p.contains(e); })()""")
+            hit = ev("""(() => { const p = [...document.querySelectorAll('.pl-ctrl .play, .pbar .play')].find(n => n.offsetParent && !n.closest('[aria-hidden]') && n.getBoundingClientRect().width > 20); if (!p) return 'none'; const r = p.getBoundingClientRect(); const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return p.contains(e); })()""")
             check(f'{name}_player_{tab}_play_reachable', hit is True, hit)
         ev('__ullim.closePlayer()'); settle(pg)
         check(f'{name}_no_errors', not pg.errs, pg.errs[:3])
@@ -340,7 +392,7 @@ def quiet(b):
     pg.context.close()
 
 
-PARTS = {f.__name__: f for f in (gestures, back_preview, pip_and_sleep, remote, song_change, position, covered, layouts, quiet)}
+PARTS = {f.__name__: f for f in (gestures, sheet_motion, back_preview, pip_and_sleep, remote, song_change, position, covered, layouts, quiet)}
 if __name__ == '__main__':
     only = sys.argv[2:] or list(PARTS)
     with sync_playwright() as p:

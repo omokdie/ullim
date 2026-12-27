@@ -122,11 +122,44 @@ const sheet = (p, go) => p.ev(`new Promise(done => { const b = document.getEleme
     const end = r[r.length - 1][1], k = r.findIndex((v, i) => r.slice(i).every(w => Math.abs(w[1] - end) <= 1)), m = r.slice(0, k + 1), g = m.slice(1).map((v, i) => v[0] - m[i][0]);
     done({ first: (m.find(v => v[1] !== m[0][1]) || m[0])[0], rest: m[k][0], frames: g.length, gap: Math.max(0, ...g) }); };
   requestAnimationFrame(f); __ullim.${go ? 'openPlayer' : 'closePlayer'}(); })`);
+/** 재생 화면이 여닫히는 동안 휴대폰 화면에 정말 나온 장면 (gfxinfo — 화면을 옮기는 일은 합성기가 하므로 페이지의 장면 수로는 알 수 없음):
+    누른 때부터 첫 장면(first) · 움직인 시간(ms) · 장면 수 · 가장 길었던 장면 사이(gap, 누른 때부터 첫 장면까지도 셈) · 다 온 모습이 나온 때(end) */
+const flow = async (p, go) => {
+  const [wall, up] = sh('date +%s%N; cat /proc/uptime').split('\n'), off = +up.split(' ')[0] * 1000 - wall / 1e6;
+  sh(`dumpsys gfxinfo ${PKG} reset`);
+  const [t0, t1] = await p.ev(`new Promise(done => { const b = document.getElementById('player'), t0 = Date.now(); __ullim.${go ? 'openPlayer' : 'closePlayer'}();
+    let last = 0; const f = () => { const n = Date.now(); if (b.getAnimations().length) last = n; if (last ? n - last > 150 : n - t0 > 1500) done([t0, last || n]); else setTimeout(f, 8); }; setTimeout(f, 8); })`);
+  await sleep(700);
+  const at = [];
+  for (const m of sh(`dumpsys gfxinfo ${PKG} framestats`).matchAll(/---PROFILEDATA---\s*\n([^\n]*)\n([\s\S]*?)---PROFILEDATA---/g)) {
+    const k = m[1].split(',').indexOf('FrameCompleted');
+    for (const l of m[2].trim().split('\n')) { const v = +l.split(',')[k] / 1e6 - off; if (v >= t0 && v <= t1 + 900) at.push(v); }
+  }
+  at.sort((a, b) => a - b); at.splice(at.findIndex(v => v > t1) + 1 || at.length);      // 다 온 모습이 나온 장면까지
+  const g = at.map((v, i) => v - (i ? at[i - 1] : t0));
+  return { first: Math.round((at[0] || t1) - t0), ms: t1 - t0, frames: at.length, gap: Math.round(Math.max(0, ...g)), end: Math.round((at[at.length - 1] || t1) - t0) };
+};
 /** 앱 · 화면 엔진(렌더러)이 무너진 기록 */
 const crashes = () => {
   let l = ''; try { l = adb('logcat', '-d', '-b', 'crash', '-v', 'raw'); } catch (e) { return ''; }
   const at = l.search(new RegExp(`Process: ${PKG.replace(/\./g, '\\.')}\\b|>>> ${PKG.replace(/\./g, '\\.')}|(?:Process: |>>> ).*webview.*sandboxed_process`));
   return at < 0 ? '' : l.slice(at, at + 2500);
+};
+/** 앱이 '응답하지 않음'(ANR)으로 적힌 기록: 까닭 · 그때 주 스레드가 하던 일 · 누가 CPU 를 쓰고 있었는지.
+    그래픽 카드가 없는 가상 기기에서는 주 스레드가 늘 '장면이 다 그려지기'를 기다리므로(화면 크기를 바꾸면 한 장에 몇 초) 드물게 저절로 생김 → 그때는 알리기만 함 */
+const anrFiles = () => sh('ls -1 /data/anr 2>/dev/null').split(/\s+/).filter(f => f.startsWith('anr_')), anrSeen = new Set(anrFiles());
+const anrs = () => {
+  let out = '';
+  for (const f of anrFiles().filter(x => !anrSeen.has(x))) {
+    anrSeen.add(f);
+    const t = sh(`cat /data/anr/${f}`), who = (t.match(/^Cmd ?line: (\S+)/m) || [])[1] || '?', why = (t.match(/^Subject: .*$/m) || [''])[0];
+    console.log(`   (응답 없음: ${who} · ${f} · ${why})`);
+    if (who !== PKG) continue;
+    const th = n => { const i = t.indexOf(`"${n}"`); return i < 0 ? '' : t.slice(i, t.indexOf('\n\n', i)).split('\n').slice(0, 48).join('\n'); };
+    const l = sh('logcat -d -b all'), a = l.lastIndexOf(`ANR in ${PKG}`);
+    out += [why, th('main'), th('RenderThread'), th('JavaBridge'), a < 0 ? '' : l.slice(a, a + 5000)].join('\n--\n');
+  }
+  return out;
 };
 /** 화면이 온통 검은지 (잠든 화면 · 그리기가 끊긴 가상 기기) */
 const black = () => {
@@ -135,6 +168,18 @@ const black = () => {
     for (let i = 300000; i < b.length - 4; i += 4 * 997) if (b[i] > 24 || b[i + 1] > 24 || b[i + 2] > 24) return false;
     return b.length > 1e6;
   } catch (e) { return false; }
+};
+/** 화면의 평균 밝기 (0 ~ 255) */
+const bright = () => { const b = execFileSync('adb', ['exec-out', 'screencap'], { maxBuffer: 64e6, timeout: 60000 }); let s = 0, n = 0; for (let i = 300000; i < b.length - 4; i += 4 * 997) { s += b[i] + b[i + 1] + b[i + 2]; n += 3; } return Math.round(s / n); };
+/** 휴대폰을 어두운 · 밝은 화면으로 바꾸고 재기(ms): 시스템이 바꾼 때(sys) · 앱이 색을 바꾼 때(page)와 그 뒤 장면들(frames) · 화면이 정말 바뀐 때(seen) */
+const night = async (p, on) => {
+  await p.ev(`(() => { const o = window.__nt = { page: 0, frames: [] }, m = new MutationObserver(() => { m.disconnect(); o.page = Date.now(); let n = 0; const f = () => { o.frames.push(Date.now()); if (++n < 8) requestAnimationFrame(f); }; requestAnimationFrame(f); }); m.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] }); })()`);
+  const now = () => Math.round(+sh('date +%s%N') / 1e6), t0 = now(), was = bright(); sh('cmd uimode night ' + (on ? 'yes' : 'no'));
+  const o = { cmd: now() - t0, was, lum: [] };
+  while (now() - t0 < 14000) { const t = now() - t0, b = bright(); o.lum.push([t, b]); if (on ? b < was * 0.6 : b > was * 1.6 + 20) { o.seen = t; break; } }
+  const q = await p.ev('window.__nt'), ev = sh('logcat -d -b events -v epoch').split('\n').filter(l => /configuration_changed/.test(l)).map(l => Math.round(+l.trim().split(/\s+/)[0] * 1000 - t0)).filter(t => t >= 0);
+  o.sys = ev.slice(0, 4); o.page = q.page ? q.page - t0 : null; o.frames = q.frames.map(t => t - q.page);
+  return o;
 };
 /** 잠금 화면이 떠 있는지 · 화면이 잠들었는지 */
 const locked = () => /KeyguardShowing=true/.test(sh('dumpsys activity activities'));
@@ -298,12 +343,16 @@ const T = {
   /** 뒤로 가기: 앱 안에서는 앞 화면으로, 처음 화면에서는 홈으로 (소리는 이어짐) */
   async back(c) {
     sh('cmd overlay enable com.android.internal.systemui.navbar.gestural'); await sleep(2500);
-    await launch(); await c.p.ev('__ullim.closePlayer(); __ullim.showPlaylist(__ullim.pls[0])'); await sleep(900);
+    await launch(); await c.p.ev("__ullim.closePlayer(); __ullim.go('home'); __ullim.showPlaylist(__ullim.pls[0])"); await sleep(900);
     const [w, h] = sh('wm size').match(/(\d+)x(\d+)/).slice(1).map(Number), y = Math.round(h * 0.45);
     const swipe = async name => { sh(`input motionevent DOWN 2 ${y}`); for (const f of [0.03, 0.08, 0.15, 0.25, 0.35, 0.42]) sh(`input motionevent MOVE ${Math.round(w * f)} ${y}`); await sleep(500); shot(name); sh(`input motionevent UP ${Math.round(w * 0.42)} ${y}`); await sleep(1200); };
     await swipe('60-back-preview');
     check('back_gesture_in_app', await c.p.ev('__ullim.NAV.view') === 'home', await c.p.ev('__ullim.NAV.view'));
-    await c.p.ev('__ullim.openPlayer()'); await sleep(900); sh('input keyevent KEYCODE_BACK'); await sleep(1200); check('back_closes_player', !(await c.p.ev('__ullim.PL.open')));
+    // 토크백이 읽는 나무: 재생 화면이 덮고 있으면 그것만, 닫으면 다시 밑의 화면
+    const reads = async want => { let t = []; for (let k = 0; k < 6 && !t.includes(want); k++) { if (k) await sleep(700); t = ui().filter(n => n.pkg === PKG).map(n => n.text || n.desc).filter(Boolean); } return t; };
+    let t = await reads('홈'); check('reader_sees_home', t.includes('홈') && !t.includes('닫기'), t);
+    await c.p.ev('__ullim.openPlayer()'); await sleep(900); t = await reads('닫기'); check('reader_sees_player_only', t.includes('닫기') && !t.includes('홈'), t);
+    sh('input keyevent KEYCODE_BACK'); await sleep(1200); check('back_closes_player', !(await c.p.ev('__ullim.PL.open'))); t = await reads('홈'); check('reader_sees_home_again', t.includes('홈') && !t.includes('닫기'), t);
     // 처음 화면에서: 앱을 끝내지 않고 홈으로 (여기서는 아이콘이 아니라 명령으로 열었으므로, 시스템에 맡기면 앱을 끝내 버림)
     const pid = sh(`pidof ${PKG}`).trim(), out = async (name, go) => {
       await c.p.ev("__ullim.go('home')"); await sleep(500); await go(); await sleep(1500);
@@ -330,10 +379,10 @@ const T = {
       check('fits_' + name, Math.abs(m[2] - want) <= 2, [m[2], +want.toFixed(1)]);      // 화면 배율이 바뀌어도 폭이 맞는지 (안 맞으면 오른쪽이 잘림)
       return m;
     };
-    sh('cmd uimode night no'); check('theme_light', (await same('light'))[4] === 'light'); shot('70-light');
+    result.info.night = { light: await night(c.p, false) }; check('theme_light', (await same('light'))[4] === 'light'); shot('70-light');
     await c.p.ev("__ullim.closePlayer(); __ullim.go('eq')"); await sleep(900); const sel = ui().find(n => /플랫|사용자|록|팝/.test(n.text) && n.click); if (sel) { tap(sel); await sleep(1500); shot('70-light-select'); sh('input keyevent KEYCODE_BACK'); await sleep(600); }
     await c.p.ev("__ullim.go('home')"); await sleep(700); shot('70-light-home'); await c.p.ev('__ullim.openPlayer()'); await sleep(700);
-    sh('cmd uimode night yes'); check('theme_dark', (await same('dark'))[4] === 'dark');
+    result.info.night.dark = await night(c.p, true); console.log('  ', JSON.stringify(result.info.night)); check('theme_dark', (await same('dark'))[4] === 'dark');
     sh('settings put system accelerometer_rotation 0'); await watch(c.p); sh('settings put system user_rotation 1'); await same('landscape', true); sh('settings put system user_rotation 0'); await sleep(1500);
     const size = sh('wm size').match(/(\d+)x(\d+)/).slice(1), den = sh('wm density').match(/(\d+)/)[1];
     await watch(c.p); sh('wm size 2076x2152'); sh('wm density 390'); await same('unfolded'); sh('wm size reset'); sh('wm density reset'); await sleep(2000);
@@ -366,8 +415,11 @@ const T = {
       sh('settings put system accelerometer_rotation 0'); await watch(p); sh('settings put system user_rotation 1'); await sleep(5000); r.turn = await seen(p); sh('settings put system user_rotation 0'); await sleep(2500);
       await p.ev('__ullim.closePlayer()'); await sleep(1500);
       const mv = { open: [], close: [] }, mid = l => Object.fromEntries(Object.keys(l[0]).map(k => [k, l.map(x => x[k]).sort((a, b) => a - b)[l.length >> 1]]));
-      for (let k = 0; k < 3; k++) for (const w of ['open', 'close']) { mv[w].push(await sheet(p, w === 'open')); await sleep(300); }
+      for (let k = 0; k < 5; k++) for (const w of ['open', 'close']) { mv[w].push(await sheet(p, w === 'open')); await sleep(300); }
       r.open = mid(mv.open); r.close = mid(mv.close);
+      const fl = { open: [], close: [] };
+      for (let k = 0; k < 9; k++) for (const w of ['open', 'close']) { fl[w].push(await flow(p, w === 'open')); await sleep(400); }
+      r.openFlow = mid(fl.open); r.closeFlow = mid(fl.close); console.log('  ', name, 'flow', JSON.stringify({ open: r.openFlow, close: r.closeFlow, all: fl }));
       await home(); await seek(2); await sleep(3000); r.background = await load(15, true);
       await seek(-4); r.change = await load(15, true);
       sh('input keyevent KEYCODE_SLEEP'); await seek(2); await sleep(4000); r.screenOff = await load(15, true); await wake();
@@ -391,12 +443,18 @@ const T = {
 const ctx = {};
 sh('settings put global window_animation_scale 1'); sh('settings put system screen_off_timeout 1800000'); sh('locksettings set-disabled false'); await wake();
 console.log(`안드로이드 ${result.release} (API ${SDK}) · WebView ${result.webview}`);
-for (const [k, f] of Object.entries(T)) {
-  if (ONLY.length && !ONLY.includes(k) && k !== 'boot') continue;
+for (const k of ONLY.length ? ['boot', ...ONLY.filter(x => x !== 'boot')] : Object.keys(T)) {      // PARTS 는 적은 차례대로 (거듭 적으면 거듭)
+  const f = T[k];
   const t = Date.now(); console.log(`[${k}]`);
   result.step = k; if (ctx.p) await wake();                   // 앞 갈래가 화면을 껐다 켰을 때: 켜져 있고 풀려 있는지 먼저
   try { await f(ctx); } catch (e) { check(k + '_ran', false, String(e.stack || e).slice(0, 700)); shot('fail-' + k); try { await wake(); await launch(); ctx.p && ctx.p.close(); ctx.p = await Page.open(15000); } catch (x) { /* 다음 것으로 */ } }
   const cr = crashes(); if (cr) { check(k + '_no_crash', false, cr); sh('logcat -b crash -c'); }
+  const no = anrs();
+  if (no) {
+    shot('anr-' + k); console.log(no.replace(/^/gm, '   | '));
+    if (!/HardwareRenderer\.n(SyncAndDrawFrame|SetStopped|Pause)/.test(no)) check(k + '_no_anr', false); else console.log('   (그리기를 기다리다 늦음 — 가상 기기 탓)');
+    const go = ui().find(n => /^(대기|Wait)$/.test(n.text)); if (go) { tap(go); await sleep(1500); }
+  }
   if (ctx.p && ctx.p.errs.length) { check(k + '_no_js_errors', false, ctx.p.errs.slice(0, 3)); ctx.p.errs = []; }
   console.log(`   ${((Date.now() - t) / 1000).toFixed(0)}s`);
 }

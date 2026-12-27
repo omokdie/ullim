@@ -900,7 +900,7 @@ function beat() {
   if (!PG.state || !uiOn() || isSaving() || reduced()) { stopBeat(); return; }
   BEAT.n = (BEAT.n + 1) % 4;
   const soft = PL.open && narrow() && performance.now() - BEAT.touch < 6000;
-  for (const g of document.querySelectorAll('.pg.on')) { if (!g.offsetParent || g.closest('[inert]')) continue; g.classList.toggle('soft', soft); g.dataset.b = BEAT.n; }
+  for (const g of document.querySelectorAll('.pg.on')) { if (!g.offsetParent || g.matches('[aria-hidden] .pg')) continue; g.classList.toggle('soft', soft); g.dataset.b = BEAT.n; }
   BEAT.t = setTimeout(beat, 400);
 }
 function startBeat() { if (!BEAT.t) { BEAT.n = 3; beat(); } }
@@ -967,7 +967,7 @@ function updateTimeUI(force) {
     // 유리 막대 안의 것이 바뀔 때마다 유리(흐림 · 굴절)를 다시 그려야 함 → 막대는 눈에 보일 만큼(1px ≈ 2/1000) 갔을 때, 글자는 초가 바뀔 때만
     if (!P.dragging) { if (force || Math.abs(+seek.value - v) >= 2) { seek.value = v; paintRange(seek); } setText($('cur'), fmtTime(cur)); }
     setText($('dur'), fmtTime(d));
-  } else if (!$('pbar').inert && (force || now - progAt > 900)) { progAt = now; $('pprogFill').style.transform = `scaleX(${frac.toFixed(4)})`; }   // 휴대폰 미니 플레이어 선: 1초에 한 번
+  } else if (!$('pbar').hasAttribute('aria-hidden') && (force || now - progAt > 900)) { progAt = now; $('pprogFill').style.transform = `scaleX(${frac.toFixed(4)})`; }   // 휴대폰 미니 플레이어 선: 1초에 한 번
   if (PL.open && !P.pDragging) {
     if (+pSeek.value !== v) pSeek.value = v;
     WAVE.to(frac); setText($('pCur'), fmtTime(cur)); setText($('pDur'), fmtTime(d));
@@ -2309,11 +2309,12 @@ function sheetMeasure() {
   const b = plArt.getBoundingClientRect(), m = $('art').getBoundingClientRect(), top = $('pbar').getBoundingClientRect().top;
   SHEET.geo = { travel: Math.max(80, top), art: b.width > 20 && b.height > 20 ? { s: m.width / b.width, x: m.left - b.left, y: m.top - b.top - top } : null };
 }
-const sheetFrame = q => ({ transform: `translateY(${((1 - q) * SHEET.geo.travel).toFixed(2)}px)`, opacity: clamp(q * 4.5, 0, 1) });
+const sheetFrame = q => ({ transform: `translateY(${((1 - q) * SHEET.geo.travel).toFixed(2)}px)` });
+const SHEET_GONE = 0.02, sheetSeen = q => clamp((q - SHEET_GONE) * 4.7, 0, 1), fadeFrame = q => ({ opacity: sheetSeen(q) });      // 미니 플레이어 가까이에서만 비침
 const artFrame = q => { const g = SHEET.geo.art, r = 1 - q; return { transform: `translate(${(g.x * r).toFixed(2)}px, ${(g.y * r).toFixed(2)}px) scale(${(1 + (g.s - 1) * r).toFixed(4)})` }; };
 function sheetSet(q) {
   SHEET.q = q;
-  Object.assign(plBox.style, sheetFrame(q));
+  Object.assign(plBox.style, sheetFrame(q), fadeFrame(q));
   if (SHEET.geo.art) Object.assign(plArt.style, artFrame(q));
 }
 function sheetGo(to, v = 0) {
@@ -2321,24 +2322,29 @@ function sheetGo(to, v = 0) {
   if (SHEET.run) { const s = SHEET.run.stop(); from = s.q; if (!v) v = s.v; }
   document.documentElement.classList.add('sheeting');
   sheetSet(to);                                          // 다 움직인 뒤의 자리를 미리 깔아 두고, 그 위에서 움직임
-  const run = SHEET.run = springRun([[plBox, sheetFrame], [SHEET.geo.art ? plArt : null, artFrame]], from, to, v, { omega: 15 });
+  plBox.style.opacity = '';                              // 투명도는 비치는 동안에만 움직임을 걸어서, 그 밖에는 1
+  const run = SHEET.run = springRun([[plBox, sheetFrame], [SHEET.geo.art ? plArt : null, artFrame], [plBox, fadeFrame, q => sheetSeen(q) === 1]],
+    from, to, v, { omega: 15, eps: to ? 0.0015 : SHEET_GONE });      // 닫을 때는 다 비쳐 안 보이는 데서 끝냄
   run.finished.then(ok => { if (!ok || SHEET.run !== run) return; SHEET.run = null; run.cancel(); sheetRest(); });
 }
-/** 재생 화면이 다 덮은 동안 밑에 깔린 화면: 눌리지도 낭독되지도 않게만 하고(inert), 그려 둔 그림은 그대로 둔다.
-    덮인 곳은 합성기가 알아서 건너뛰므로 힘이 들지 않는데, 숨겼다가(visibility) 닫는 순간 도로 보이게 하면 화면 하나를 통째로 다시 그리느라 첫 장면이 늦는다 (1.3.2 까지) */
+/** 재생 화면이 다 덮은 동안 밑에 깔린 화면: 그려 둔 그림은 그대로 두고, 낭독과 Tab 만 막는다 (손가락은 위의 재생 화면이 막고 있음).
+    숨기거나(visibility, 1.3.2 까지) inert 를 달면 안의 스크롤 상자가 '밀 수 없는 것'이 되어 크롬이 층을 다시 나누고 온 화면을 새로 그린다: 다 열린 때와, 하필 닫히기 시작하는 첫 장면에.
+    그래서 inert 는 Tab 을 누른 때에만 단다 (글쇠로 다니는 사람에게만, 움직이지 않을 때) */
 const UNDER = [$('side'), $('main'), $('bnav'), $('pbar')];
 function cover(on) {
   document.body.classList.toggle('pl-open', on);
   UNDER.forEach((n, i) => {
-    n.inert = on && (i < 2 || narrow());                 // PC 는 재생 막대가 그대로 보임
-    if (!('inert' in HTMLElement.prototype)) { if (n.inert) n.setAttribute('aria-hidden', 'true'); else n.removeAttribute('aria-hidden'); }      // 크롬 101 이하
+    if (!on || (i > 1 && !narrow())) { n.removeAttribute('aria-hidden'); n.inert = false; return; }      // PC 는 재생 막대가 그대로 보임
+    n.setAttribute('aria-hidden', 'true');
+    if (n.contains(document.activeElement)) document.activeElement.blur();
   });
   if (!on) updateTimeUI(true);                           // 덮인 동안 쉰 미니 플레이어의 진행 선
 }
+document.addEventListener('keydown', e => { if (e.key === 'Tab') for (const n of UNDER) n.inert = n.hasAttribute('aria-hidden'); }, true);
 /** 움직임이 끝난 뒤: 열렸으면 밑의 화면을 쉬게 하고, 닫혔으면 재생 화면을 뺌 */
 function sheetRest() {
   document.documentElement.classList.remove('sheeting');
-  plBox.style.transform = plBox.style.opacity = plArt.style.transform = '';
+  plBox.style.transform = plBox.style.opacity = plBox.style.pointerEvents = plArt.style.transform = '';
   SHEET.q = PL.open ? 1 : 0;
   cover(PL.open);
   if (!PL.open) { plBox.hidden = true; plBox.classList.remove('show'); hostLyrics(); }
@@ -2347,7 +2353,7 @@ function sheetRest() {
 function playerPrep(tab) {
   if (openMenuClose) openMenuClose();
   clearTimeout(PL.timer);
-  PL.open = true; plBox.hidden = false; plBox.classList.add('show');
+  PL.open = true; plBox.hidden = false; plBox.classList.add('show'); plBox.style.pointerEvents = '';
   setPlayerTab(tab !== undefined ? tab : narrow() && !pair() ? null : (PL.tab || 'queue'));
   renderPlayerArt(); updateTimeUI(true);
   setIcon($('btnExpand'), 'chevDown'); $('btnExpand').title = '재생 화면 닫기';
@@ -2371,7 +2377,12 @@ function closePlayer(v = 0) {
   setIcon($('btnExpand'), 'up'); $('btnExpand').title = '재생 화면';
   backState(); pushPip();
   if (reduced() || !uiOn()) { sheetRest(); return; }
-  if (narrow()) { if (!SHEET.run && SHEET.q === 1) sheetMeasure(); sheetGo(0, typeof v === 'number' ? v : 0); return; }
+  if (narrow()) {
+    if (!SHEET.run && SHEET.q === 1) sheetMeasure();
+    sheetGo(0, typeof v === 'number' ? v : 0);
+    PL.timer = setTimeout(() => { if (!PL.open) plBox.style.pointerEvents = 'none'; }, 60);      // 내려가는 동안에도 밑의 메뉴 · 미니 플레이어가 눌리게 (첫 장면이 나간 뒤에)
+    return;
+  }
   animate(plBox, [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(14px)' }], { duration: 160, easing: EASE.in, fill: 'forwards' })
     .then(a => { if (!PL.open) sheetRest(); if (a) a.cancel(); });
 }
@@ -2528,11 +2539,12 @@ function skip(dir, dx = 0) {
         if (g.from === 'mini' && !list.length && P.index < 0) { g = null; return; }
         g.mode = 'y';
         if (reduced()) return;
-        if (SHEET.run) { SHEET.q = SHEET.run.stop().q; SHEET.run = null; }
+        g.q0 = SHEET.run ? SHEET.run.stop().q : g.from === 'mini' ? 0 : 1;      // 움직이는 중에 잡으면 그 자리에서부터
+        SHEET.run = null;
         if (g.from === 'mini') { playerPrep(null); if (pair()) setPlayerTab('queue'); sheetMeasure(); }
         else { cover(false); sheetMeasure(); }
         document.documentElement.classList.add('sheeting');
-        g.q0 = g.from === 'mini' ? 0 : 1; g.y = t.clientY; sheetSet(g.q0);
+        g.y = t.clientY; sheetSet(g.q0);
         return;
       } else { g = null; return; }
     }
@@ -3604,6 +3616,9 @@ function applyTint() {
 }
 function applyTheme() {
   const theme = isDark() ? 'dark' : 'light', root = document.documentElement;
+  if (root.dataset.theme && root.dataset.theme !== theme) {      // 색이 모두 바뀌는 순간: 하나씩 물들이면 0.2초 동안 장면마다 온 화면을 다시 그리므로 한 번에
+    root.classList.add('swap'); requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove('swap')));
+  }
   root.dataset.theme = theme; vizColor = '';
   applyAccent(); applyTint();
   const logo = theme === 'dark' ? 'img/icon-dark.png' : 'img/icon.png';     // 로고 바탕: 밝은 화면 흰색 · 어두운 화면 검정
