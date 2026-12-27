@@ -165,14 +165,10 @@ public class PlaybackService extends Service {
                     .build());
             stateSet = true; statePlaying = playing; statePos = pos; stateAt = now; stateRate = rate; stateShuffle = shuffle; stateRepeat = repeat;
         }
+        if (playing && (meta || playing != wasPlaying || !notified)) wakeLock.acquire(6L * 60 * 60 * 1000);      // 곡이 바뀔 때마다 새로 6시간 (밤새 · 종일 틀어 두어도 풀리지 않게)
         if (playing != wasPlaying || !notified) {
-            if (playing) {
-                if (!wakeLock.isHeld()) wakeLock.acquire(6L * 60 * 60 * 1000);
-                noisy(true);
-            } else {
-                if (wakeLock.isHeld()) wakeLock.release();
-                noisy(false);
-            }
+            if (!playing && wakeLock.isHeld()) wakeLock.release();
+            noisy(playing);
         }
         if (meta || playing != wasPlaying || shuffle != wasShuffle || !repeat.equals(prep) || !notified) { foreground(); notified = true; }   // 알림은 내용이 바뀔 때만 다시 그림
         idle.removeCallbacks(idleClose);
