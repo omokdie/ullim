@@ -370,6 +370,27 @@ const T = {
     result.info.palette = [c0, await c.p.ev('UllimAndroid.palette()'), size.join('x'), den];
     await c.p.ev('__ullim.closePlayer()');
   },
+  /** (잠깐) 화면 크기 · 배율이 바뀔 때 주 스레드가 무엇을 하는지: 0.35초마다 들여다봄 */
+  async why2(c) {
+    await launch(); await c.p.ev('__ullim.openPlayer()'); await sleep(1500);
+    const pid = sh(`pidof ${PKG}`).trim(), seen = {}, slow = [];
+    const look = (name, cmd, n = 26) => {
+      sh('rm -f /data/anr/trace_*');
+      sh(`${cmd}; for i in $(seq 1 ${n}); do kill -3 ${pid}; sleep 0.35; done; sleep 1`);
+      const l = sh('cd /data/anr && for f in $(ls trace_* 2>/dev/null); do grep -m1 "^----- pid" $f; sed -n "/^\\"main\\"/,/^$/p" $f | head -40; echo @@; sed -n "/^\\"RenderThread\\"/,/^$/p" $f | head -14; echo @@@; done').split('@@@').filter(x => /"main"/.test(x));
+      const rows = l.map(x => { const [m, r] = x.split('@@'), at = (x.match(/ at \S+ ([\d:.]+)/) || [])[1] || '', fr = m.split('\n').filter(y => /^ +(native: #|at )/.test(y)).map(y => y.trim().replace(/pc [0-9a-f]+ +/, '').replace(/\(BuildId[^)]*\)/, '').replace(/\/\S*\/([^/ ]+)/g, '$1')), rf = (r || '').split('\n').filter(y => /native: #/.test(y)).map(y => y.trim().replace(/pc [0-9a-f]+ +/, '').replace(/\(BuildId[^)]*\)/, '').replace(/\/\S*\/([^/ ]+)/g, '$1')); return { at: at.slice(0, 12), st: (m.match(/tid=1 (\w+)/) || [])[1], key: fr.slice(0, 40), rt: rf.slice(0, 8) }; }).sort((x, y) => x.at < y.at ? -1 : 1);
+      const idle = k => /epoll_wait/.test(k.key[0] || '') && k.key.some(y => /nativePollOnce/.test(y)) && !k.key.some(y => /Traversal|draw|WebView/i.test(y));
+      console.log(`  [${name}] ${rows.length}번 · 쉬는 때 ${rows.filter(idle).length}`);
+      let run = 0; for (const r of rows) { run = idle(r) ? 0 : run + 1; if (run >= 3) slow.push([name, r.at, run]); if (!idle(r)) { const k = r.key.filter(y => /^at /.test(y)).slice(0, 3).join(' < ') + ' || ' + r.key.filter(y => /native/.test(y)).slice(0, 5).join(' < '); (seen[k] ||= { n: 0, r, name }).n++; } }
+      console.log('    ', rows.map(r => r.at.slice(6, 10) + (idle(r) ? '·' : '#')).join(' '));
+    };
+    for (let k = 0; k < 4; k++) {
+      look('펼침', 'wm size 2076x2152; wm density 390'); look('접음', 'wm size reset; wm density reset'); look('글자', 'settings put system font_scale 1.3'); look('글자 되돌림', 'settings put system font_scale 1.0');
+    }
+    for (const [k, v] of Object.entries(seen).sort((x, y) => y[1].n - x[1].n).slice(0, 14)) console.log(`   ${v.n}× [${v.name}] ${v.r.st}\n      ${v.r.key.slice(0, 26).join('\n      ')}\n      RT: ${v.r.rt.join(' < ')}`);
+    console.log('   오래 바쁨:', JSON.stringify(slow.filter(x => x[2] >= 5).slice(0, 40)));
+    sh('rm -f /data/anr/trace_*');
+  },
   /** 자판이 올라오면 */
   async keyboard(c) {
     sh('settings put secure show_ime_with_hard_keyboard 1');      // 가상 기기에는 키보드가 달려 있는 셈이라, 이것이 없으면 화면 자판이 안 뜨는 판이 있음

@@ -33,13 +33,8 @@ jobs:
       fail-fast: false
       matrix:
         # (잠깐) '응답하지 않음'의 까닭 찾기
-        api: ["33", "31", "34", "35", "36", "37"]
-        n: [1]
-        include:
-          - { api: "33", gpu: software, n: 2 }
-          - { api: "33", gpu: software, n: 3 }
-          - { api: "33", gpu: software, n: 4 }
-          - { api: "33", gpu: software, n: 5 }
+        api: ["33"]
+        n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
         gpu: [software]
     steps:
       - uses: actions/checkout@v5
@@ -70,7 +65,7 @@ jobs:
         env:
           EMU_GPU: ${{ matrix.gpu }}
         run: |
-          export PATH="$ANDROID_HOME/platform-tools:$PATH" OUT=out PARTS="${{ matrix.api == '33' && 'widget,config,config,config,config,keyboard' || 'widget,config,compare' }}"
+          export PATH="$ANDROID_HOME/platform-tools:$PATH" OUT=out PARTS="${{ matrix.n > 7 && 'widget,why2' || 'widget,config,config,config,config,config,config,config,config' }}"
           t() { bash test/android_songs.sh && node test/android_device.mjs new.apk old.apk; }
           c=0; t || c=$?
           if [ $c = 3 ]; then      # 가상 기기의 화면이 끊김 (앱과 상관없는 에뮬레이터 문제) → 새로 켜서 한 번 더
