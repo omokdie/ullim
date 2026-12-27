@@ -2,11 +2,12 @@
 # GitHub Actions 에서 가상 기기 켜기 (화면 없이, KVM). 사용: IMAGE=… android_emulator.sh
 set -euo pipefail
 T="$ANDROID_HOME/cmdline-tools/latest/bin"
-export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH" ANDROID_AVD_HOME="$HOME/.android/avd"
+mkdir -p "$ANDROID_AVD_HOME"
 DEV=$("$T/avdmanager" list device -c 2>/dev/null | grep -xE 'pixel_(9|8|7|6)' | sort -V | tail -1)
 echo "기기 $DEV · $IMAGE"
 echo no | "$T/avdmanager" create avd -n ullim -k "$IMAGE" -d "$DEV" --force > /dev/null
-C=$(find "$HOME/.android" "${ANDROID_AVD_HOME:-$HOME/.config/.android}" -path '*ullim.avd/config.ini' 2>/dev/null | head -1)
+C="$ANDROID_AVD_HOME/ullim.avd/config.ini"
 printf 'hw.keyboard=no\nhw.ramSize=4096\nhw.gpu.enabled=yes\nhw.gpu.mode=swiftshader_indirect\ndisk.dataPartition.size=6G\nshowDeviceFrame=no\n' >> "$C"
 nohup emulator -avd ullim -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none -memory 4096 -cores 4 -change-locale ko-KR > emulator.log 2>&1 &
 adb wait-for-device
