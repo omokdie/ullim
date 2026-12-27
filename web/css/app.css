@@ -401,12 +401,13 @@ body.editing .toast { bottom: calc(var(--bar-h) + var(--gap) * 2 + 68px); }
 .player.show { will-change: transform, opacity; }      /* 층을 처음부터 따로: 움직이기 시작할 때 · 끝날 때 화면만 한 그림을 다시 그리지 않게 */
 /* 배경: 색이 다른 두 층의 투명도만 바꿔 곡마다 부드럽게 (js paintPlayerBg) */
 .pl-bg { position: absolute; inset: 0; pointer-events: none; background: var(--bg); isolation: isolate; }
+/* 둥근 색 번짐은 색이 있는 넓이에만 칠함: 왼쪽 위는 높이의 56%, 오른쪽은 60% × 66% 안에서 다 사라진다(오른쪽 끝에 틈이 안 생기게 2% 넘쳐 둠) → 열 때 칠하는 넓이가 3분의 1쯤 줄어듦 */
 .pl-bg i { --c: var(--accent); position: absolute; inset: 0; opacity: 0;
-  background: radial-gradient(90% 60% at 28% 8%, color-mix(in srgb, var(--c) 52%, transparent), transparent 78%),
-              radial-gradient(70% 46% at 96% 30%, color-mix(in srgb, var(--c) 26%, transparent), transparent 76%),
+  background: radial-gradient(90% 107.143% at 28% 14.286%, color-mix(in srgb, var(--c) 52%, transparent), transparent 78%) 0 0 / 100% 56% no-repeat,
+              radial-gradient(116.667% 69.697% at 90% 45.455%, color-mix(in srgb, var(--c) 26%, transparent), transparent 76%) 105% 0 / 60% 66% no-repeat,
               linear-gradient(180deg, color-mix(in srgb, var(--c) 30%, var(--bg)) 0%, color-mix(in srgb, var(--c) 9%, var(--bg)) 100%); }
 :root[data-theme="light"] .pl-bg i {
-  background: radial-gradient(90% 60% at 28% 8%, color-mix(in srgb, var(--c) 30%, transparent), transparent 78%),
+  background: radial-gradient(90% 107.143% at 28% 14.286%, color-mix(in srgb, var(--c) 30%, transparent), transparent 78%) 0 0 / 100% 56% no-repeat,
               linear-gradient(180deg, color-mix(in srgb, var(--c) 16%, var(--bg)) 0%, color-mix(in srgb, var(--c) 5%, var(--bg)) 100%); }
 .pl-top { position: relative; display: flex; align-items: center; gap: 6px; padding: 10px 14px 0; }
 .pl-from { flex: 1; min-width: 0; display: grid; text-align: center; padding: 4px; border-radius: 12px; }

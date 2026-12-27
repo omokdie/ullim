@@ -75,18 +75,36 @@ export function springPath(from, to, v = 0, { omega = 16, eps = 0.0015 } = {}) {
   q[q.length - 1] = to;
   return { q, ms: (q.length - 1) / 60 * 1000 };
 }
-/** 용수철로 옮기기. parts: [[요소, 값 → 키프레임], ...] — 모두 같은 시계로. at(): 지금 값, stop(): 그 자리에 멈춤(지금 값 · 속도를 돌려줌) */
+/** 용수철로 옮기기. parts: [[요소, 값 → 키프레임, 가만히?], ...] — 모두 같은 시계로. at(): 지금 값, stop(): 그 자리에 멈춤(지금 값 · 속도를 돌려줌)
+    가만히?(값 → 참/거짓, 없어도 됨): 그런 앞 · 뒤 구간에는 움직임을 걸지 않는다. 투명도에 쓴다 — 값이 1 이어도 투명도 움직임이 걸려 있는 동안은
+    합성기가 장면마다 화면만 한 판을 따로 하나 더 그리고, 그 밑에 다 가려진 화면과 흐린 유리까지 그리기 때문. 그 구간의 값은 요소에 미리 적어 둘 것 */
 export function springRun(parts, from, to, v, opt) {
-  const { q, ms } = springPath(from, to, v, opt);
+  const { q, ms } = springPath(from, to, v, opt), end = q.length - 1, step = 1000 / 60, as = [];
   moving(ms + 60);
-  const as = parts.filter(p => p[0]).map(([el, f]) => el.animate(q.map(f), { duration: ms, easing: 'linear', fill: 'forwards' }));
-  let done = false;
+  let done = false, dead = false, timer = 0;
+  const play = (el, f, i, j) => { const a = el.animate(q.slice(i, j + 1).map(f), { duration: (j - i) * step, easing: 'linear', fill: j === end ? 'forwards' : 'none' }); as.push(a); return a; };
+  for (const [el, f, still] of parts) {
+    if (!el) continue;
+    let i = 0, j = end;
+    if (still) {
+      while (i <= end && still(q[i])) i++;
+      if (i > end) continue;
+      while (still(q[j])) j--;
+      i = Math.max(0, i - 1); j = Math.min(end, j + 1);
+    }
+    if (!i) { play(el, f, 0, j); continue; }
+    as[0].ready.then(a => {                               // 나중에 시작할 것: 첫 움직임이 정말 시작된 때부터 재서, 조금 일찍 걸어 두고 시작할 때를 못 박음
+      if (dead) return;
+      const t = a.startTime + i * step;
+      timer = setTimeout(() => { play(el, f, i, j).startTime = t; }, Math.max(0, t - a.timeline.currentTime - 34));
+    }, () => {});
+  }
   const at = () => {
-    const x = (as[0] && as[0].currentTime != null ? as[0].currentTime : ms) / 1000 * 60, i = Math.max(0, Math.min(q.length - 1, Math.floor(x)));
-    const j = Math.min(q.length - 1, i + 1);
+    const x = (as[0] && as[0].currentTime != null ? as[0].currentTime : ms) / 1000 * 60, i = Math.max(0, Math.min(end, Math.floor(x)));
+    const j = Math.min(end, i + 1);
     return { q: q[i] + (q[j] - q[i]) * (x - i), v: (q[j] - q[i]) * 60 };
   };
-  const cancel = () => { for (const a of as) a.cancel(); };
+  const cancel = () => { dead = true; clearTimeout(timer); for (const a of as) a.cancel(); };
   return {
     finished: Promise.all(as.map(a => a.finished)).then(() => { done = true; return true; }, () => false),
     at, cancel, stop() { const s = at(); cancel(); return s; }, get done() { return done; },

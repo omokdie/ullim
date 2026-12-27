@@ -35,7 +35,6 @@ class Page {
       p.ws.onmessage = m => {
         const o = JSON.parse(m.data);
         if (o.id && p.wait.has(o.id)) { p.wait.get(o.id)(o); p.wait.delete(o.id); }
-        else if (p.hook && /^(Tracing|LayerTree)\./.test(o.method)) p.hook(o);
         else if (o.method === 'Runtime.exceptionThrown') p.errs.push((o.params.exceptionDetails.exception || {}).description || o.params.exceptionDetails.text);
       };
       await p.send('Runtime.enable');
@@ -146,7 +145,8 @@ const crashes = () => {
   const at = l.search(new RegExp(`Process: ${PKG.replace(/\./g, '\\.')}\\b|>>> ${PKG.replace(/\./g, '\\.')}|(?:Process: |>>> ).*webview.*sandboxed_process`));
   return at < 0 ? '' : l.slice(at, at + 2500);
 };
-/** 앱이 '응답하지 않음'(ANR)으로 적힌 기록: 까닭 · 그때 주 스레드가 하던 일 · 누가 CPU 를 쓰고 있었는지 */
+/** 앱이 '응답하지 않음'(ANR)으로 적힌 기록: 까닭 · 그때 주 스레드가 하던 일 · 누가 CPU 를 쓰고 있었는지.
+    그래픽 카드가 없는 가상 기기에서는 주 스레드가 늘 '장면이 다 그려지기'를 기다리므로(화면 크기를 바꾸면 한 장에 몇 초) 드물게 저절로 생김 → 그때는 알리기만 함 */
 const anrFiles = () => sh('ls -1 /data/anr 2>/dev/null').split(/\s+/).filter(f => f.startsWith('anr_')), anrSeen = new Set(anrFiles());
 const anrs = () => {
   let out = '';
@@ -343,12 +343,16 @@ const T = {
   /** 뒤로 가기: 앱 안에서는 앞 화면으로, 처음 화면에서는 홈으로 (소리는 이어짐) */
   async back(c) {
     sh('cmd overlay enable com.android.internal.systemui.navbar.gestural'); await sleep(2500);
-    await launch(); await c.p.ev('__ullim.closePlayer(); __ullim.showPlaylist(__ullim.pls[0])'); await sleep(900);
+    await launch(); await c.p.ev("__ullim.closePlayer(); __ullim.go('home'); __ullim.showPlaylist(__ullim.pls[0])"); await sleep(900);
     const [w, h] = sh('wm size').match(/(\d+)x(\d+)/).slice(1).map(Number), y = Math.round(h * 0.45);
     const swipe = async name => { sh(`input motionevent DOWN 2 ${y}`); for (const f of [0.03, 0.08, 0.15, 0.25, 0.35, 0.42]) sh(`input motionevent MOVE ${Math.round(w * f)} ${y}`); await sleep(500); shot(name); sh(`input motionevent UP ${Math.round(w * 0.42)} ${y}`); await sleep(1200); };
     await swipe('60-back-preview');
     check('back_gesture_in_app', await c.p.ev('__ullim.NAV.view') === 'home', await c.p.ev('__ullim.NAV.view'));
-    await c.p.ev('__ullim.openPlayer()'); await sleep(900); sh('input keyevent KEYCODE_BACK'); await sleep(1200); check('back_closes_player', !(await c.p.ev('__ullim.PL.open')));
+    // 토크백이 읽는 나무: 재생 화면이 덮고 있으면 그것만, 닫으면 다시 밑의 화면
+    const reads = async want => { let t = []; for (let k = 0; k < 6 && !t.includes(want); k++) { if (k) await sleep(700); t = ui().filter(n => n.pkg === PKG).map(n => n.text || n.desc).filter(Boolean); } return t; };
+    let t = await reads('홈'); check('reader_sees_home', t.includes('홈') && !t.includes('닫기'), t);
+    await c.p.ev('__ullim.openPlayer()'); await sleep(900); t = await reads('닫기'); check('reader_sees_player_only', t.includes('닫기') && !t.includes('홈'), t);
+    sh('input keyevent KEYCODE_BACK'); await sleep(1200); check('back_closes_player', !(await c.p.ev('__ullim.PL.open'))); t = await reads('홈'); check('reader_sees_home_again', t.includes('홈') && !t.includes('닫기'), t);
     // 처음 화면에서: 앱을 끝내지 않고 홈으로 (여기서는 아이콘이 아니라 명령으로 열었으므로, 시스템에 맡기면 앱을 끝내 버림)
     const pid = sh(`pidof ${PKG}`).trim(), out = async (name, go) => {
       await c.p.ev("__ullim.go('home')"); await sleep(500); await go(); await sleep(1500);
@@ -387,54 +391,6 @@ const T = {
     sh(`settings put secure theme_customization_overlay_packages '{"android.theme.customization.system_palette":"E8505B","android.theme.customization.accent_color":"E8505B","android.theme.customization.color_source":"preset"}'`); await sleep(3000); await same('palette');
     result.info.palette = [c0, await c.p.ev('UllimAndroid.palette()'), size.join('x'), den];
     await c.p.ev('__ullim.closePlayer()');
-  },
-  /** (잠깐) 화면 크기 · 배율이 바뀔 때 주 스레드가 무엇을 하는지: 0.35초마다 들여다봄 */
-  async why2(c) {
-    await launch(); await c.p.ev('__ullim.openPlayer()'); await sleep(1500);
-    const pid = sh(`pidof ${PKG}`).trim(), seen = {}, slow = [];
-    const look = (name, cmd, n = 26) => {
-      sh('rm -f /data/anr/trace_*');
-      sh(`${cmd}; for i in $(seq 1 ${n}); do kill -3 ${pid}; sleep 0.35; done; sleep 1`);
-      const l = sh('cd /data/anr && for f in $(ls trace_* 2>/dev/null); do grep -m1 "^----- pid" $f; sed -n "/^\\"main\\"/,/^$/p" $f | head -40; echo @@; sed -n "/^\\"RenderThread\\"/,/^$/p" $f | head -14; echo @@@; done').split('@@@').filter(x => /"main"/.test(x));
-      const rows = l.map(x => { const [m, r] = x.split('@@'), at = (x.match(/ at \S+ ([\d:.]+)/) || [])[1] || '', fr = m.split('\n').filter(y => /^ +(native: #|at )/.test(y)).map(y => y.trim().replace(/pc [0-9a-f]+ +/, '').replace(/\(BuildId[^)]*\)/, '').replace(/\/\S*\/([^/ ]+)/g, '$1')), rf = (r || '').split('\n').filter(y => /native: #/.test(y)).map(y => y.trim().replace(/pc [0-9a-f]+ +/, '').replace(/\(BuildId[^)]*\)/, '').replace(/\/\S*\/([^/ ]+)/g, '$1')); return { at: at.slice(0, 12), st: (m.match(/tid=1 (\w+)/) || [])[1], key: fr.slice(0, 40), rt: rf.slice(0, 8) }; }).sort((x, y) => x.at < y.at ? -1 : 1);
-      const idle = k => /epoll_wait/.test(k.key[0] || '') && k.key.some(y => /nativePollOnce/.test(y)) && !k.key.some(y => /Traversal|draw|WebView/i.test(y));
-      console.log(`  [${name}] ${rows.length}번 · 쉬는 때 ${rows.filter(idle).length}`);
-      let run = 0; for (const r of rows) { run = idle(r) ? 0 : run + 1; if (run >= 3) slow.push([name, r.at, run]); if (!idle(r)) { const k = r.key.filter(y => /^at /.test(y)).slice(0, 3).join(' < ') + ' || ' + r.key.filter(y => /native/.test(y)).slice(0, 5).join(' < '); (seen[k] ||= { n: 0, r, name }).n++; } }
-      console.log('    ', rows.map(r => r.at.slice(6, 10) + (idle(r) ? '·' : '#')).join(' '));
-    };
-    for (let k = 0; k < 4; k++) {
-      look('펼침', 'wm size 2076x2152; wm density 390'); look('접음', 'wm size reset; wm density reset'); look('글자', 'settings put system font_scale 1.3'); look('글자 되돌림', 'settings put system font_scale 1.0');
-    }
-    for (const [k, v] of Object.entries(seen).sort((x, y) => y[1].n - x[1].n).slice(0, 14)) console.log(`   ${v.n}× [${v.name}] ${v.r.st}\n      ${v.r.key.slice(0, 26).join('\n      ')}\n      RT: ${v.r.rt.join(' < ')}`);
-    console.log('   오래 바쁨:', JSON.stringify(slow.filter(x => x[2] >= 5).slice(0, 40)));
-    sh('rm -f /data/anr/trace_*');
-  },
-  /** (잠깐) 닫기 시작할 때 무엇이 다시 그려지는지 */
-  async why5(c) {
-    const p = c.p; await launch(); await p.ev("__ullim.go('home')"); await p.ev('__ullim.playIndex(0)'); await sleep(3000);
-    const layers = new Map(); let ev = [], end = () => 0;
-    p.hook = o => { if (o.method === 'Tracing.dataCollected') ev.push(...o.params.value); else if (o.method === 'Tracing.tracingComplete') end(); else if (o.method === 'LayerTree.layerTreeDidChange') for (const l of o.params.layers || []) layers.set(String(l.layerId), l); };
-    await p.send('DOM.enable'); const lt = await p.send('LayerTree.enable'); if (lt.error) console.log('LayerTree', lt.error.message);
-    const name = async id => { const l = layers.get(id); if (!l) return id; const r = l.backendNodeId ? await p.send('DOM.describeNode', { backendNodeId: l.backendNodeId }) : null; const n = r && r.result && r.result.node; if (!n) return id + ' ' + l.width + 'x' + l.height; const a = n.attributes || [], at = {}; for (let i = 0; i < a.length; i += 2) at[a[i]] = a[i + 1]; return n.nodeName.toLowerCase() + (at.id ? '#' + at.id : '') + (at.class ? '.' + at.class.replace(/ /g, '.') : '') + ' ' + Math.round(l.width) + 'x' + Math.round(l.height); };
-    const rasters = async (lab, js, ms = 1500) => {
-      ev = []; const fin = new Promise(r => { end = r; });
-      const r = await p.send('Tracing.start', { categories: ['cc', 'gpu', 'devtools.timeline', 'disabled-by-default-devtools.timeline', 'blink.user_timing'].join(','), transferMode: 'ReportEvents' }); if (r.error) { console.log('trace', r.error.message); return; }
-      await sleep(400); await p.ev(`(() => { performance.mark('GO'); ${js} })()`); await sleep(ms); await p.send('Tracing.end'); await Promise.race([fin, sleep(20000)]);
-      const g = ev.find(e => e.name === 'GO'); if (!g) { console.log(lab, 'GO 없음', ev.length); return; }
-      const R = new Map(); for (const e of ev) if (e.name === 'RasterTask' && e.ph === 'X' && e.ts >= g.ts) { const id = String((e.args.tileData || {}).layerId); (R.get(id) || R.set(id, []).get(id)).push(Math.round((e.ts - g.ts) / 1000)); }
-      console.log(`  [${lab}]`); for (const [id, l] of R) console.log(`     ×${l.length} @${l.slice(0, 8).join(',')}  ${await name(id)}`);
-      const q = ev.filter(e => e.ph === 'X' && e.name === 'CommandBufferService:PutChanged' && e.ts + e.dur >= g.ts && e.dur > 8000).map(e => `${Math.round((e.ts - g.ts) / 1000)}+${Math.round(e.dur / 1000)} ${String((e.args || {}).handler).replace(/-0x.*/, '')}`); console.log('     GPU:', q.slice(0, 24).join(' | '));
-    };
-    const css = t => p.ev(`(() => { const w = window.__ws = window.__ws || new CSSStyleSheet(); if (!document.adoptedStyleSheets.includes(w)) document.adoptedStyleSheets = [...document.adoptedStyleSheets, w]; w.replaceSync(${JSON.stringify(t)}); })()`);
-    const seek = () => p.ev('(() => { __ullim.engine.deck.a.currentTime = 2; })()'), med = l => Object.fromEntries(Object.keys(l[0]).map(k => [k, l.map(x => x[k]).sort((a, b) => a - b)[l.length >> 1]]));
-    const VAR = { base: '', noshadow: '.pl-art { box-shadow: none !important }', nobg: '.pl-bg i { display: none !important }', nocanvas: '.player canvas { display: none !important }', noart: '.pl-art { display: none !important }',
-      noscale: '.pl-art { transform: none !important }', opaque: '.player { opacity: 1 !important }', bare: '.pl-art, .pl-bg i, .player canvas { display: none !important }', base2: '' };
-    for (const [k, t] of Object.entries(VAR)) {
-      await css(t); await seek(); await sleep(800); const o = { open: [], close: [] };
-      for (let n = 0; n < 8; n++) for (const w of ['open', 'close']) { o[w].push(await flow(p, w === 'open')); await sleep(300); }
-      console.log('  ', k.padEnd(8), JSON.stringify(med(o.open)), '닫기', JSON.stringify(med(o.close)), '여는 틈', o.open.map(x => x.gap).join(','), '첫', o.open.map(x => x.first).join(','));
-    }
-    p.hook = null; await p.send('LayerTree.disable'); await p.send('DOM.disable');
   },
   /** 자판이 올라오면 */
   async keyboard(c) {
@@ -493,7 +449,12 @@ for (const k of ONLY.length ? ['boot', ...ONLY.filter(x => x !== 'boot')] : Obje
   result.step = k; if (ctx.p) await wake();                   // 앞 갈래가 화면을 껐다 켰을 때: 켜져 있고 풀려 있는지 먼저
   try { await f(ctx); } catch (e) { check(k + '_ran', false, String(e.stack || e).slice(0, 700)); shot('fail-' + k); try { await wake(); await launch(); ctx.p && ctx.p.close(); ctx.p = await Page.open(15000); } catch (x) { /* 다음 것으로 */ } }
   const cr = crashes(); if (cr) { check(k + '_no_crash', false, cr); sh('logcat -b crash -c'); }
-  const no = anrs(); if (no) { check(k + '_no_anr', false); console.log(no.replace(/^/gm, '   | ')); shot('anr-' + k); }
+  const no = anrs();
+  if (no) {
+    shot('anr-' + k); console.log(no.replace(/^/gm, '   | '));
+    if (!/HardwareRenderer\.n(SyncAndDrawFrame|SetStopped|Pause)/.test(no)) check(k + '_no_anr', false); else console.log('   (그리기를 기다리다 늦음 — 가상 기기 탓)');
+    const go = ui().find(n => /^(대기|Wait)$/.test(n.text)); if (go) { tap(go); await sleep(1500); }
+  }
   if (ctx.p && ctx.p.errs.length) { check(k + '_no_js_errors', false, ctx.p.errs.slice(0, 3)); ctx.p.errs = []; }
   console.log(`   ${((Date.now() - t) / 1000).toFixed(0)}s`);
 }
