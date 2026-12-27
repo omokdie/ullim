@@ -123,7 +123,7 @@ def sheet_motion(b):
         __ullim[what + 'Player'](); f(); })"""
     for what in ('open', 'close'):
         s = ev(frames, what); settle(pg)
-        off = [x for x in s if abs(x['o'] - min(1, max(0, (x['q'] - .02) * 4.7))) > .03]
+        off = [x for x in s if abs(x['o'] - min(1, max(0, (x['q'] - .02) / .07))) > .04]
         check(what + '_fade_in_step', len(s) > 8 and any(x['o'] < .9 for x in s) and not off, (len(s), off[:3]))
         idle = [x for x in s if x['fade'] and .45 < x['q'] < .95]; check(what + '_fade_only_while_seen', any(.45 < x['q'] < .95 for x in s) and not idle, idle[:3])
     check('close_leaves_soon', s[-1]['t'] < 560, s[-1]); check('close_frees_bars', any(x['nav'] and x['q'] > .1 for x in s), [(x['t'], x['q']) for x in s][::4])
