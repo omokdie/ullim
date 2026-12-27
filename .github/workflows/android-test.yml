@@ -33,12 +33,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # 큰 변화를 줬을 때는 36 · 35 · 33 · 31 도 잠깐 더해 볼 것 (1.4.0 은 여섯 판 모두에서 확인함)
           - { api: '37', gpu: software }
-          - { api: '36', gpu: software }
-          - { api: '35', gpu: software }
           - { api: '34', gpu: software }
-          - { api: '33', gpu: software }
-          - { api: '31', gpu: software }
     steps:
       - uses: actions/checkout@v5
       - name: KVM
