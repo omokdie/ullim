@@ -186,7 +186,7 @@ with sync_playwright() as p:
     pg.evaluate("__ullim.S.lyrShare = true")
 
     # 설정 화면에 스위치가 있는지
-    pg.evaluate("__ullim.setTab('set')")
+    pg.evaluate("__ullim.setTab('set'); __ullim.openSet('lyr')")
     pg.wait_for_timeout(300)
     R['settings'] = pg.evaluate("[...document.querySelectorAll('.srow .tt')].map(e => e.textContent).filter(t => t.includes('가사'))")
     assert any('다른 사용자와 나누기' in t for t in R['settings']), R['settings']

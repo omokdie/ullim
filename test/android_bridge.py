@@ -78,8 +78,8 @@ with sync_playwright() as p:
     pg.evaluate("__ullimOpen(JSON.stringify([{key: '%s', name: 'song.wav'}]))" % (M + 'song.wav')); time.sleep(1.2)
     R['open_with'] = pg.evaluate("document.getElementById('title').textContent")
     # light theme -> status bar color
-    pg.evaluate("document.querySelector('.bnav button[data-go=set]').click()"); time.sleep(0.3)
-    pg.click('#paneSet .seg button:has-text("밝게")'); time.sleep(0.3)
+    pg.evaluate("document.querySelector('.bnav button[data-go=set]').click(); __ullim.openSet('look')"); time.sleep(0.5)
+    pg.click('#paneSub .seg button:has-text("밝게")'); time.sleep(0.3)
     R['bars_light'] = pg.evaluate('window.__bars')
     pg.screenshot(path='/home/claude/ullim/test/shots/android-sim-settings.png')
     pg.evaluate("__ullim.setTab('list')"); time.sleep(0.3)

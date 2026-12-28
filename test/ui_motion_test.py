@@ -37,10 +37,11 @@ def page(b, w, h, *, phone=True, scale=1, pre='', reduced=False):
     pg.route('**/raw.githubusercontent.com/**', lambda r: r.fulfill(status=200, headers=hdr, body='{}'))
     pg.goto(f'http://127.0.0.1:{PORT}/web/index.html')
     pg.wait_for_function('window.__ullim && window.__ullim.engine')
+    cdp = ctx.new_cdp_session(pg); cdp.send('Page.resetNavigationHistory')      # 앱에는 앞 페이지가 없음 → 크롬의 '옆으로 밀어 이전 페이지로'가 끼어들지 않게
     songs = SONGS if phone else [dict(s, key='/media?p=' + s['key']) for s in SONGS]
     pg.evaluate(f'__ullim.addItems({json.dumps(songs)}, {{ play: false }})')
     pg.evaluate('__ullim.playIndex(1)'); pg.wait_for_function('!__ullim.engine.deck.a.paused'); time.sleep(.5)
-    return pg, ctx.new_cdp_session(pg)
+    return pg, cdp
 
 
 def drag(cdp, x0, y0, x1, y1, ms=160, hold=0, up=True):
@@ -230,7 +231,7 @@ def remote(b):
     lum = lambda c: sum(w * (v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4) for w, v in zip((.2126, .7152, .0722), (int(c[i:i + 2], 16) / 255 for i in (1, 3, 5))))
     con = lambda a, b: (max(lum(a), lum(b)) + .05) / (min(lum(a), lum(b)) + .05)
     P = s['pal']; check('widget_contrast', con(P[2], P[3]) > 4.5 and con(P[6], P[7]) > 4.5 and con(P[0], '#ffffff') > 7 and con(P[4], '#16181d') > 7 and con(P[1], '#ffffff') > 4.5 and con(P[5], '#16181d') > 7, P)
-    ev("__ullim.go('set')"); time.sleep(.4)
+    ev("__ullim.openSet('noti')"); time.sleep(.4)
     ev("[...document.querySelectorAll('.srow')].find(r => r.textContent.includes('위젯 바탕')).querySelector('[data-v=glass]').click()"); time.sleep(.3); check('widget_glass', st()['glass'] < 160, st()['glass'])
     ev("__ullimCommand('fx')"); time.sleep(.3)
     check('cmd_fx_off', ev('__ullim.S.fxOn') is False and st()['fxOn'] is False)
@@ -483,23 +484,24 @@ DRAWS = """ms => new Promise(done => { const C = CanvasRenderingContext2D.protot
 
 
 def listening(b):
-    """듣는 동안의 그리기: 막대는 네모로만(경로는 그래픽 장치에서 몇 배 비쌈), 물결은 CPU 캔버스에, 휴대폰에서 다음 트랙 · 가사를 보는 동안은 물결도 막대도 쉼. PC 의 화면 바꾸기는 옛 화면이 흐려지며"""
+    """듣는 동안의 그리기: 물결은 CPU 캔버스에, 휴대폰에서 다음 트랙 · 가사를 보는 동안은 쉼. PC 왼쪽 메뉴의 막대는 네모로만(경로는 그래픽 장치에서 몇 배 비쌈), 화면 바꾸기는 옛 화면이 흐려지며"""
     pg, cdp = page(b, 412, 915)
     ev = pg.evaluate
     ev("__ullim.S.repeat = 'one'; __ullim.openPlayer()"); settle(pg); time.sleep(.6)
-    r = ev(DRAWS, 1000); v, w = r.get('pViz', {}), r.get('pWave', {})
-    check('bars_and_wave_draw', 20 <= v.get('clearRect', 0) <= 36 and 20 <= w.get('clearRect', 0) <= 36, r)
-    check('bars_are_plain_rects', v.get('fillRect', 0) > 300 and not v.get('fill') and not v.get('stroke'), v)
+    r = ev(DRAWS, 1000); w = r.get('pWave', {})
+    check('wave_draws', 20 <= w.get('clearRect', 0) <= 36 and set(r) <= {'pWave'}, r)                                   # 앨범 그림 위의 막대 파형은 1.5.1 에서 없앰
     check('wave_on_cpu', ev("document.getElementById('pWave').getContext('2d').getContextAttributes().willReadFrequently") is True)
     for tab in ('queue', 'lyr'):
         ev(f"__ullim.engine.deck.a.playbackRate = .25; __ullim.setPlayerTab('{tab}')"); time.sleep(1.6); r = ev(DRAWS, 1000)      # 24초짜리 시험 곡을 1분 36초짜리처럼
-        check(f'{tab}_wave_rests', 5 <= r.get('pWave', {}).get('clearRect', 0) <= 12 and not r.get('pViz'), r)       # 물결은 쉬고 노래가 흐르는 걸음(반 점씩, js/flow.js)만
+        check(f'{tab}_wave_rests', 10 <= r.get('pWave', {}).get('clearRect', 0) <= 20, r)       # 물결은 쉬고 노래가 흐르는 걸음(화면 점의 4분의 1씩, js/flow.js)만
         ev('__ullim.engine.deck.a.playbackRate = 1')
-        ev('__ullim.setPlayerTab(null)'); time.sleep(.5); r = ev(DRAWS, 500); check(f'{tab}_wave_back', r.get('pWave', {}).get('clearRect', 0) >= 9 and r.get('pViz', {}).get('clearRect', 0) >= 9, r)
+        ev('__ullim.setPlayerTab(null)'); time.sleep(.5); r = ev(DRAWS, 500); check(f'{tab}_wave_back', r.get('pWave', {}).get('clearRect', 0) >= 11, r)
     check('listening_no_errors', not pg.errs, pg.errs[:3])
     pg.context.close()
     pg, cdp = page(b, 1280, 800, phone=False)
     ev = pg.evaluate
+    time.sleep(.6); v = ev(DRAWS, 1000).get('viz', {})
+    check('side_bars_are_plain_rects', 20 <= v.get('clearRect', 0) <= 36 and v.get('fillRect', 0) > 300 and not v.get('fill') and not v.get('stroke'), v)
     for a, z in (('home', 'fx'), ('fx', 'lyr'), ('lyr', 'home'), ('home', 'list')):
         ev(f"__ullim.go('{a}')"); time.sleep(.45)
         r = ev("""([a, z]) => { const id = v => document.getElementById('view' + v[0].toUpperCase() + v.slice(1)), box = n => { const b = n.getBoundingClientRect(); return [b.left, b.top, b.width].map(Math.round); }, o = id(a), was = box(o); __ullim.go(z);
@@ -578,7 +580,9 @@ def quiet(b):
 def glass_look(b):
     """리퀴드 글라스: 떠 있는 막대는 뒤가 비치고(흐림 · PC 는 굴절), 놓인 판에는 빛과 테두리, 뒤에는 앨범의 세 가지 빛. 끄면 흐림이 하나도 없음"""
     blur = "id => getComputedStyle(document.getElementById(id)).backdropFilter"
-    plate = """s => { const n = [...document.querySelectorAll(s)].find(x => x.offsetWidth); if (!n) return null; const c = getComputedStyle(n); return [c.backgroundImage, c.boxShadow]; }"""
+    plate = """s => { const n = [...document.querySelectorAll(s)].find(x => x.offsetWidth); if (!n) return null; const c = getComputedStyle(n); return [c.backgroundImage, c.boxShadow + ' ' + getComputedStyle(n, '::before').backgroundImage]; }"""
+    lit = lambda r: r and 'gradient' in r[0] and ('inset' in r[1] or 'gradient' in r[1])                                       # 판의 빛 + 가장자리의 빛(그림자로, 또는 둘러 그린 테두리로)
+    vars_ = "s => { const c = getComputedStyle(document.querySelector(s)); return ['--gl', '--gl-rim', '--gl-in', '--gl-drop', '--pill', '--gem', '--knob-on', '--groove-sh', '--field', '--bead'].map(k => c.getPropertyValue(k)); }"
     for phone, w, h, bars in ((True, 412, 915, ('pbarGlass', 'bnavGlass')), (False, 1280, 800, ('pbarGlass',))):
         pg, cdp = page(b, w, h, phone=phone)
         ev = pg.evaluate
@@ -589,8 +593,11 @@ def glass_look(b):
             lights = ev("['--amb', '--amb-b', '--amb-c'].map(k => document.documentElement.style.getPropertyValue(k))")
             check(f'{k}_{theme}_three_lights', all(lights) and len(set(lights)) == 3, lights)
             for sel in ('.gchip', '.shead .more') if phone else ('.gchip', '.side', '.shead .more'):
-                r = ev(plate, sel); check(f'{k}_{theme}_{sel}', r is None or ('gradient' in r[0] and 'inset' in r[1]), r)
-            ev("__ullim.go('set')"); time.sleep(.4); r = ev(plate, '.sgroup .gc'); check(f'{k}_{theme}_plate', r and 'gradient' in r[0] and 'inset' in r[1], r)
+                r = ev(plate, sel); check(f'{k}_{theme}_{sel}', r is None or lit(r), r)
+            ev("__ullim.openSet('look')"); time.sleep(.4); r = ev(plate, '.sgroup .gc'); check(f'{k}_{theme}_plate', lit(r), r)
+            # 유리 효과의 세기는 재생 화면 밖에서만 달라짐 (재생 화면은 늘 또렷한 유리)
+            soft = [ev(vars_, x) for x in (':root', '.player')]; ev("__ullim.S.glass = 'rich'; __ullim.setGlassMode()"); rich = [ev(vars_, x) for x in (':root', '.player')]; ev("__ullim.S.glass = 'auto'; __ullim.setGlassMode()")
+            check(f'{k}_{theme}_player_same', soft[1] == rich[1] == rich[0], [a for a in zip(soft[1], rich[1], rich[0]) if len(set(a)) > 1]); check(f'{k}_{theme}_pages_calmer', sum(a != b for a, b in zip(soft[0], rich[0])) >= 8, list(zip(soft[0], rich[0])))
         if not phone: check('pc_bends', 'url(' in ev(blur, 'pbarGlass'), ev(blur, 'pbarGlass'))       # '풍부하게': 가장자리 굴절
         # 재생 화면을 연 채 밝고 어두움이 바뀌면 배경의 빛도 곧바로 그 밝기로 (곡이 바뀔 때까지 옛 밝기로 남아 글자가 묻히던 것). 곡이 막 바뀌어 홈의 빛을 미뤄 둔 때에도
         top = "(() => { const n = [...document.querySelectorAll('#plBg i')].sort((a, b) => b.style.zIndex - a.style.zIndex)[0]; return ['--c', '--c2', '--c3'].map(k => n.style.getPropertyValue(k)); })()"
@@ -622,7 +629,7 @@ def accents(b):
             check(f'{id_}_{theme}_paints', r['g'] == c and 'gradient' in r['fill'], r)
             ink = r['ink'] if len(r['ink']) == 7 else '#' + ''.join(x * 2 for x in r['ink'].lstrip('#'))
             con = [(max(a, z) + .05) / (min(a, z) + .05) for a, z in ((ev(lum, x), ev(lum, ink)) for x in c)]; check(f'{id_}_{theme}_ink', min(con) >= 2.6 and sorted(con)[1] >= 3, [ink, [round(x, 2) for x in con]])      # 큰 글자 · 아이콘 (WCAG 3:1), 끝 색은 조금 너그럽게
-    ev("__ullim.go('set')"); time.sleep(.4)
+    ev("__ullim.openSet('look')"); time.sleep(.4)
     names = ev("[...document.querySelectorAll('.swatch')].map(n => n.innerText.trim())"); check('swatches_named', [a[1] for a in A] == names[:5] and names[-1] == '직접', names)
     ev("[...document.querySelectorAll('.swatch')][3].click()"); time.sleep(.3); check('swatch_picks', ev('__ullim.S.accent') == A[3][0] and ev("[...document.querySelectorAll('.swatch')][3].getAttribute('aria-pressed')") == 'true')
     ev("__ullim.S.accent = 'custom'; __ullim.S.accentColor = '#2f80ed'; __ullim.applyTheme()"); r = ev('__ullim.ACC.c'); check('custom_becomes_gradient', len(set(r)) == 3, r)
@@ -635,7 +642,7 @@ def accents(b):
 
 def flowing(b):
     """재생 막대: 노래와 함께 고르게 흐름(한 걸음이 반 점쯤), 누르면 미끄러져 가고, 멈추면 바로 섬, 끄는 동안은 손가락을 따름"""
-    trace = """([id, ms, js]) => new Promise(done => { const n = document.getElementById(id), w = n.parentNode.getBoundingClientRect().width, at = () => new DOMMatrix(getComputedStyle(n).transform).a * w, o = [], t0 = performance.now(); if (js) eval(js);
+    trace = """([id, ms, js]) => new Promise(done => { const n = document.getElementById(id), w = n.parentNode.getBoundingClientRect().width, at = () => { const m = new DOMMatrix(getComputedStyle(n).transform); return m.a * w + m.m41; }, o = [], t0 = performance.now(); if (js) eval(js);
         const f = () => { const t = performance.now() - t0; o.push([t, at()]); t < ms ? requestAnimationFrame(f) : done({ w, o }); }; f(); })"""
     for phone, w, h, bar in ((False, 1280, 800, 'seekFill'), (True, 412, 915, 'pprogFill')):
         pg, cdp = page(b, w, h, phone=phone)
@@ -660,7 +667,7 @@ def droplet(b):
     r = ev("""() => { const n = document.getElementById('navInd'); __ullim.go('eq'); const a = n.getAnimations()[0]; if (!a) return null; const k = a.effect.getKeyframes().map(x => new DOMMatrix(x.transform)); return { n: k.length, wide: Math.max(...k.map(m => m.a)), thin: Math.min(...k.map(m => m.d)), end: k[k.length - 1].m41 }; }""")
     check('nav_stretches', r and r['n'] > 10 and r['wide'] > 1.25 and r['thin'] < .97, r); time.sleep(.6)
     r = ev("""() => { const n = document.getElementById('navInd').getBoundingClientRect(), b = document.querySelector('#bnav .on').getBoundingClientRect(); return [n.left + n.width / 2, b.left + b.width / 2, document.getElementById('navInd').getAnimations().length]; }"""); check('nav_lands', abs(r[0] - r[1]) < 1 and r[2] == 0, r)
-    ev("__ullim.go('set')"); time.sleep(.6)
+    ev("__ullim.openSet('look')"); time.sleep(.6)
     r = ev("""() => { const s = [...document.querySelectorAll('.seg')].find(x => x.innerText.includes('어둡게')), b = s.querySelectorAll('button'), was = [...b].findIndex(x => x.getAttribute('aria-checked') === 'true' || x.getAttribute('aria-pressed') === 'true' || x.classList.contains('on')); b[(was + 1) % b.length].click(); const f = s.querySelector('.fly'); return [was, !!f, f && f.getAnimations().length]; }"""); check('segment_flies', r[1] and r[2] == 1, r); time.sleep(.7)
     check('segment_lands', ev("!document.querySelector('.fly') && !document.querySelector('.flying')"))
     ev('__ullim.openPlayer()'); settle(pg); ev("__ullim.setPlayerTab('queue')"); time.sleep(.4); ev("__ullim.setPlayerTab('lyr')"); check('tabs_fly', ev("!!document.querySelector('.pl-tabs .fly')")); time.sleep(.7); check('tabs_land', ev("!document.querySelector('.pl-tabs .fly')"))
@@ -674,16 +681,66 @@ def noti_button(b):
     row = "(() => { const r = [...document.querySelectorAll('.srow')].find(x => x.innerText.includes('알림창 재생 버튼')); return r && { text: r.innerText, on: [...r.querySelectorAll('.seg button')].filter(x => x.getAttribute('aria-checked') === 'true' || x.getAttribute('aria-pressed') === 'true' || x.classList.contains('on')).map(x => x.innerText) }; })()"
     opts = "__bridge.filter(x => x[0] === 'opt' && x[1] === 'ownCard').map(x => x[2])"
     pg, cdp = page(b, 412, 915); ev = pg.evaluate
-    ev("__ullim.go('set')"); time.sleep(.5); r = ev(row); check('noti_own_first', r and r['on'] == ['울림 모양'] and '설정 열기' not in r['text'], r); check('noti_told_at_start', ev(opts) == [True], ev(opts))
+    ev("__ullim.openSet('noti')"); time.sleep(.5); r = ev(row); check('noti_own_first', r and r['on'] == ['울림 모양'] and '설정 열기' not in r['text'], r); check('noti_told_at_start', ev(opts) == [True], ev(opts))
     ev("[...document.querySelectorAll('.seg button')].find(x => x.innerText === '시스템 플레이어').click()"); time.sleep(.8); r = ev(row); check('noti_system', r['on'] == ['시스템 플레이어'] and ev(opts)[-1] is False and ev('__ullim.S.ownCard') is False, r)
     check('noti_no_errors', not pg.errs, pg.errs[:3]); pg.context.close()
     pg, cdp = page(b, 412, 915, pre="window.__fakeSys = { card: 'blocked' };"); ev = pg.evaluate
-    ev("__ullim.go('set')"); time.sleep(.5); r = ev(row); check('noti_blocked_tells', r and '꺼져 있어' in r['text'] and '설정 열기' in r['text'], r); pg.context.close()
+    ev("__ullim.openSet('noti')"); time.sleep(.5); r = ev(row); check('noti_blocked_tells', r and '꺼져 있어' in r['text'] and '설정 열기' in r['text'], r); pg.context.close()
     pg, cdp = page(b, 412, 915, pre="window.__fakeSys = { sdk: 31, card: '' };"); ev = pg.evaluate
-    ev("__ullim.go('set')"); time.sleep(.5); check('noti_hidden_before_13', ev(row) is None); pg.context.close()
+    ev("__ullim.openSet('noti')"); time.sleep(.5); check('noti_hidden_before_13', ev(row) is None); pg.context.close()
 
 
-PARTS = {f.__name__: f for f in (gestures, sheet_motion, back_preview, pip_and_sleep, remote, song_change, song_slide, next_art, position, covered, layouts, unfold, listening, rushed, quiet, glass_look, accents, flowing, droplet, noti_button)}
+SET_NAMES = ['재생', '수면 타이머', '소리 출력', '화면 · 진동', '가사', '알림 · 위젯', '업데이트', '초기화', '앱 정보']
+SET_ROWS = ['볼륨', '크로스페이드', '이어 듣기', '다른 기기에서 이어 듣기', '수면 타이머', '수면 타이머를 실시간 정보로', 'USB DAC 출력 형식', '다른 앱을 쓸 때 끊김 방지', '테마', '강조 색', '유리 효과', '움직이는 그림',
+            '진동으로 알려 주기', '인터넷에서 가사 자동으로 찾기', '모바일 데이터에서 가사 불러오기', '싱크 없는 가사 자동으로 맞추기', '다른 앱으로 갈 때 가사 띄우기', '내가 고른 가사를 다른 사용자와 나누기', '알림창 재생 버튼',
+            '홈 화면 위젯', '위젯 바탕', '잠금 화면 위젯', '빠른 설정 버튼', '자동 업데이트', '음장 효과 · 이퀄라이저 초기화', '모든 설정 초기화']
+
+
+def settings(b):
+    """설정: 묶음 목록 → 묶음 화면 → 되돌아가기, 넓은 화면은 두 쪽. 옛 판에 있던 설정이 빠짐없이 있고, 목록의 한 줄이 지금 값을 보여 줌"""
+    view = "[__ullim.NAV.view, document.getElementById('tbTitle').textContent, !document.getElementById('btnBack').hidden]"
+    line = lambda k: f"document.querySelector('[data-set={k}] small').textContent"
+    pg, cdp = page(b, 412, 915); ev = pg.evaluate
+    ev("__ullim.go('set')"); time.sleep(.5)
+    cards = ev("[...document.querySelectorAll('#paneSet .setcard')].map(c => [...c.querySelectorAll('.setrow b')].map(n => n.textContent))")
+    check('set_groups', sum(cards, []) == SET_NAMES and [len(c) for c in cards] == [3, 3, 3], cards)
+    check('set_lines', ev("[...document.querySelectorAll('#paneSet .setrow')].every(r => r.querySelector('small').textContent.length > 4 && r.querySelector('.setic svg'))"))
+    rows = []
+    for k in ev("__ullim.SETS.flat().map(s => s.id)"):
+        pg.tap(f'[data-set={k}]'); time.sleep(.42); v = ev(view)
+        check(f'open_{k}', v[0] == 'sub' and v[1] in SET_NAMES and v[2] and ev("document.querySelector('#bnav .on').dataset.go") == 'set' and ev("document.getElementById('scroller').scrollTop") == 0, v)
+        rows += ev("[...document.querySelectorAll('#paneSub .srow .tt')].map(n => n.firstChild.textContent)")
+        wide = ev("(() => { const w = innerWidth; return [...document.querySelectorAll('#paneSub *')].filter(n => { const r = n.getBoundingClientRect(); return r.width && (r.right > w + .5 || r.left < -.5); }).length; })()"); check(f'fits_{k}', wide == 0, wide)
+        pg.tap('#btnBack'); time.sleep(.42); check(f'back_{k}', ev(view)[0] == 'set' and ev(view)[2] is False, ev(view))
+    check('nothing_lost', not [r for r in SET_ROWS if r not in rows] and len(rows) == len(set(rows)), [r for r in SET_ROWS if r not in rows])
+    # 목록에서 굴린 자리로 되돌아옴, 뒤로 가기는 묶음 → 목록 → 홈 → 앱 밖
+    ev("document.getElementById('scroller').scrollTop = 140"); time.sleep(.1); y = ev("document.getElementById('scroller').scrollTop"); ev("__ullim.openSet('about')"); time.sleep(.4)
+    r = [ev('__ullimBack()'), ev('__ullim.NAV.view'), abs(ev("document.getElementById('scroller').scrollTop") - y) < 2, ev('__ullimBack()'), ev('__ullim.NAV.view'), ev('__ullimBack()')]; check('back_order', r == [True, 'set', True, True, 'home', False], r)
+    # 옆으로 밀어 되돌아가기 (다음 화면으로는 가지 않음), 아래 메뉴의 설정을 누르면 목록으로
+    ev("__ullim.go('set'); __ullim.openSet('reset')"); time.sleep(.5); drag(cdp, 330, 560, 120, 560); time.sleep(.5); check('no_swipe_on', ev('__ullim.NAV.view') == 'sub'); drag(cdp, 90, 560, 330, 560); time.sleep(.5); check('swipe_back', ev('__ullim.NAV.view') == 'set')
+    ev("__ullim.openSet('lyr')"); time.sleep(.4); pg.tap('#bnav [data-go=set]'); time.sleep(.4); check('menu_to_list', ev('__ullim.NAV.view') == 'set' and ev('__ullim.NAV.stack.length') == 0)
+    # 뒤로 가기 미리 보기
+    ev("__ullim.openSet('lyr')"); time.sleep(.5); ev('__ullimBackStart()'); ev('__ullimBackProgress(.6)'); check('preview_moves', ev("new DOMMatrix(getComputedStyle(document.getElementById('viewSub')).transform).m41") > 15); ev('__ullimBack()'); time.sleep(.5)
+    check('preview_lands', ev("__ullim.NAV.view === 'set' && !document.getElementById('viewSub').style.transform && document.getElementById('viewSub').hidden"))
+    # 지금 값
+    check('line_resume', '이어 듣기 켬' in ev(line('play')), ev(line('play'))); ev("__ullim.openSet('play')"); time.sleep(.4); pg.tap('#paneSub button.sw[aria-label="이어 듣기"]'); time.sleep(.2); ev('__ullim.back()'); time.sleep(.4); check('line_follows', '이어 듣기 끔' in ev(line('play')), ev(line('play')))
+    ev("__ullim.openSet('sleep')"); time.sleep(.4); pg.tap('#paneSub .seg button:has-text("30분")'); fly = ev("!!document.querySelector('#paneSub .fly')"); time.sleep(.6); check('sleep_picks', fly and '에 멈춰요' in ev("document.getElementById('sleepHint').textContent"))
+    ev('__ullim.back()'); time.sleep(.4); check('sleep_line_lit', '에 멈춰요' in ev(line('sleep')) and ev("document.querySelector('[data-set=sleep] small').classList.contains('lit')"), ev(line('sleep')))
+    # 폴드를 펴면 들어와 있던 묶음이 목록 옆에, 접으면 그 묶음 화면으로
+    ev("__ullim.openSet('look')"); time.sleep(.4); pg.set_viewport_size({'width': 700, 'height': 840}); time.sleep(.6)
+    two = "(() => { const a = document.getElementById('paneSet').getBoundingClientRect(), c = document.getElementById('setPage').getBoundingClientRect(); return [__ullim.NAV.view, a.right < c.left && a.width > 150 && c.width > 300, document.getElementById('setName').textContent, document.querySelector('.setrow.on').dataset.set]; })()"
+    r = ev(two); check('unfold_two', r == ['set', True, '화면 · 진동', 'look'], r); pg.tap('[data-set=noti]'); time.sleep(.4); r = ev(two); check('two_swaps', r == ['set', True, '알림 · 위젯', 'noti'], r)
+    pg.set_viewport_size({'width': 412, 'height': 915}); time.sleep(.6); r = ev(view); check('fold_stays', r == ['sub', '알림 · 위젯', True], r); ev('__ullimBack()'); time.sleep(.4); check('fold_back', ev('__ullim.NAV.view') == 'set')
+    check('settings_no_errors', not pg.errs, pg.errs[:3]); pg.context.close()
+    # PC: 두 쪽
+    pg, cdp = page(b, 1180, 760, phone=False); ev = pg.evaluate; ev("__ullim.go('set')"); time.sleep(.5); r = ev(two); check('pc_two', r == ['set', True, '재생', 'play'], r)
+    check('pc_groups', ev("[...document.querySelectorAll('#paneSet .setrow b')].map(n => n.textContent)") == ['재생', '수면 타이머', '소리 출력', '화면', '가사', '초기화', '앱 정보'])
+    ev("(() => { const v = document.getElementById('setVol'); v.value = 35; v.dispatchEvent(new Event('input', { bubbles: true })); })()"); time.sleep(.2); check('pc_line_live', '볼륨 35%' in ev(line('play')), ev(line('play')))
+    pg.click('[data-set=about]'); time.sleep(.4); ev("document.getElementById('scroller').scrollTop = 300"); time.sleep(.2); t = ev("[document.getElementById('paneSet').getBoundingClientRect().top, document.getElementById('topbar').getBoundingClientRect().bottom, document.getElementById('scroller').scrollTop]"); check('pc_list_stays', t[2] > 60 and abs(t[0] - t[1]) < 6, t)
+    pg.keyboard.press('Escape'); time.sleep(.4); check('pc_escape_home', ev('__ullim.NAV.view') == 'home'); check('pc_no_errors', not pg.errs, pg.errs[:3]); pg.context.close()
+
+
+PARTS = {f.__name__: f for f in (gestures, sheet_motion, back_preview, pip_and_sleep, remote, song_change, song_slide, next_art, position, covered, layouts, unfold, listening, rushed, quiet, glass_look, accents, flowing, droplet, noti_button, settings)}
 if __name__ == '__main__':
     only = sys.argv[2:] or list(PARTS)
     with sync_playwright() as p:

@@ -109,8 +109,8 @@ with sync_playwright() as p:
     check('cmd_shuffle', pg.evaluate("__ullim.S.shuffle") == (not sh0) and last['shuffle'] == (not sh0), last)
     check('cmd_repeat', pg.evaluate("__ullim.S.repeat") != rp0 and last['repeat'] == pg.evaluate("__ullim.S.repeat"), last)
     # 설정 화면에 스위치
-    pg.evaluate("__ullim.closePlayer(); __ullim.go('set')"); time.sleep(0.5)
-    check('setting_row', pg.evaluate("[...document.querySelectorAll('#paneSet .srow')].some(r => r.textContent.includes('모바일 데이터에서 가사 불러오기'))"))
+    pg.evaluate("__ullim.closePlayer(); __ullim.go('set'); __ullim.openSet('lyr')"); time.sleep(0.5)
+    check('setting_row', pg.evaluate("[...document.querySelectorAll('#paneSub .srow')].some(r => r.textContent.includes('모바일 데이터에서 가사 불러오기'))"))
     check('no_page_errors', not errs, errs)
     b.close()
 

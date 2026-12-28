@@ -58,7 +58,8 @@
       <section class="view" id="viewFx" hidden><h1 class="vtitle">음장 효과</h1><div class="pane" id="paneFx"></div></section>
       <section class="view" id="viewEq" hidden><h1 class="vtitle">이퀄라이저</h1><div class="pane" id="paneEq"></div></section>
       <section class="view lyview" id="viewLyr" hidden><div class="pane lypane" id="paneLyr" hidden></div></section>
-      <section class="view" id="viewSet" hidden><h1 class="vtitle">설정</h1><div class="pane" id="paneSet"></div></section>
+      <section class="view" id="viewSet" hidden><h1 class="vtitle">설정</h1><div class="setcols" id="setCols"><nav id="paneSet" aria-label="설정 묶음"></nav></div></section>
+      <section class="view" id="viewSub" hidden><div class="setpage" id="setPage"><h2 id="setName"></h2><div id="paneSub"></div></div></section>
       <div class="tailpad" aria-hidden="true"></div>
     </div>
     <div class="editbar glass" id="editBar" hidden></div>
@@ -113,7 +114,7 @@
   </header>
   <div class="pl-main">
     <div class="pl-left">
-      <div class="pl-art noart" id="pArt"><span class="i" data-icon="note"></span><img id="pArtImg" alt="" hidden><canvas class="pl-viz" id="pViz" aria-hidden="true"></canvas></div>
+      <div class="pl-art noart" id="pArt"><span class="i" data-icon="note"></span><img id="pArtImg" alt="" hidden></div>
       <div class="pl-meta"><div class="t" id="pTitle"></div><div class="s" id="pSub"></div></div>
       <div class="pl-acts"><button class="pchip" id="pSpeed" title="재생 속도" aria-label="재생 속도" aria-haspopup="dialog"></button><button class="pchip" id="pFx" title="음장 효과로 가기" aria-label="음장 효과로 가기"></button><span class="pfmt" id="pFmt" hidden></span></div>
       <div class="pl-seek"><div class="wseek"><canvas id="pWave" aria-hidden="true"></canvas><input type="range" id="pSeek" min="0" max="1000" value="0" step="1" aria-label="재생 위치"></div><div class="times num"><span id="pCur">0:00</span><span id="pDur">0:00</span></div></div>
