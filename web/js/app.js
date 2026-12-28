@@ -3254,7 +3254,7 @@ function pageNoti(Y) {
   const own = S.ownCard !== false, off = own && Y.card === 'blocked';
   return [
     Y.card ? sgroup('알림창', srow('알림창 재생 버튼', !own ? '안드로이드가 그리는 플레이어예요 · 재생 버튼 그림은 시스템이 정해서 바꿀 수 없어요'
-      : off ? '울림의 알림이 꺼져 있어 지금은 시스템 플레이어로 나와요 · 알림을 켜면 울림 모양으로 바뀌어요' : '울림 아이콘과 앨범 색으로 그린 알림이에요 · 화면이 잠긴 동안에는 시스템 플레이어로 나와요',
+      : off ? '울림의 알림이 꺼져 있어 지금은 시스템 플레이어로 나와요 · 알림을 켜면 울림 모양으로 바뀌어요' : '울림 아이콘과 앨범 색으로 그린 알림이에요 · 재생바를 누르면 그 자리부터 들어요 · 화면이 잠긴 동안에는 시스템 플레이어로 나와요',
     off ? sysBtn('설정 열기', 'liveSettings') : null,
     segmented([['own', '울림 모양'], ['system', '시스템 플레이어']], own ? 'own' : 'system', v => { S.ownCard = v === 'own'; saveSettings(); platform.opt('ownCard', S.ownCard); setTimeout(renderSettings, 480); }))) : null,
     Y.widgets ? sgroup('위젯',

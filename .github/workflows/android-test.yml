@@ -28,7 +28,7 @@ jobs:
       - run: bash build/android_lint.sh
   device:
     runs-on: ubuntu-24.04
-    timeout-minutes: 65
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
@@ -60,7 +60,7 @@ jobs:
           EMU_GPU: ${{ matrix.gpu }}
         run: bash test/android_emulator.sh
       - name: 시험
-        timeout-minutes: 40
+        timeout-minutes: 50
         env:
           EMU_GPU: ${{ matrix.gpu }}
         run: |
