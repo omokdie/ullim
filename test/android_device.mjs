@@ -429,21 +429,20 @@ const T = {
     if (SDK < 34) return;
     const at = x => c.p.ev(`__ullim.engine.deck.a.currentTime = ${x}`);
     await launch(); await c.p.ev("__ullim.closePlayer(); __ullim.go('home'); __ullim.S.repeat = 'all'; void __ullim.playIndex(0)"); await until(() => c.p.ev('!__ullim.engine.deck.a.paused && __ullim.engine.deck.a.currentTime > 1'), 15000);
-    await home(); await open(); await sleep(1500);
+    await home(); key('pause'); await sleep(1500); await open(); const box = await until(() => btn('w_title'), 15000, 900); if (!check('dismiss_card', !!box)) return;
+    const y = Math.round(box.y); key('play'); await sleep(2500);
     const wide = +sh('wm size').match(/(\d+)x\d+/)[1], X = f => Math.round(wide * f), log = [];
-    const drag = (y, a, b, n, end) => sh([`input motionevent DOWN ${X(a)} ${y}`, ...Array.from({ length: n }, (_, i) => `input motionevent MOVE ${X(a + (b - a) * (i + 1) / (n + 1))} ${y}`), `${end}input motionevent UP ${X(b)} ${y}`].join('; '));
-    const G = { go: y => drag(y, .16, .95, 14, ''), stop: y => drag(y, .16, .95, 14, 'sleep .3; '), few: y => drag(y, .16, .95, 6, ''), f300: y => sh(`input swipe ${X(.16)} ${y} ${X(.97)} ${y} 300`), f450: y => sh(`input swipe ${X(.16)} ${y} ${X(.97)} ${y} 450`), b300: y => sh(`input swipe ${X(.84)} ${y} ${X(.03)} ${y} 300`) };
+    const drag = (a, b, n, end) => sh([`input motionevent DOWN ${X(a)} ${y}`, ...Array.from({ length: n }, (_, i) => `input motionevent MOVE ${X(a + (b - a) * (i + 1) / (n + 1))} ${y}`), `${end}input motionevent UP ${X(b)} ${y}`].join('; '));
+    const G = { go: () => drag(.16, .95, 14, ''), stop: () => drag(.16, .95, 14, 'sleep .3; '), few: () => drag(.16, .95, 6, ''), f300: () => sh(`input swipe ${X(.16)} ${y} ${X(.97)} ${y} 300`), f450: () => sh(`input swipe ${X(.16)} ${y} ${X(.97)} ${y} 450`), b300: () => sh(`input swipe ${X(.84)} ${y} ${X(.03)} ${y} 300`) };
+    // 끄는 도중의 모습
+    sh([`input motionevent DOWN ${X(.16)} ${y}`, ...[.2, .25, .3, .35, .4, .45].map(v => `input motionevent MOVE ${X(v)} ${y}`)].join('; ')); shot('39-mid'); sh(`input motionevent MOVE ${X(.3)} ${y}; input motionevent UP ${X(.2)} ${y}`); await sleep(2500); shot('39-mid-back');
     for (let r = 0; r < 4; r++) for (const [k, go] of Object.entries(G)) {
-      if (!recs().length) { key('next'); await until(own, 8000, 500); await sleep(2500); }
-      await at(2); await sleep(1200); const box = btn('n_title') || btn('n_line'); if (!box) { log.push([k, 'no card']); continue; }
-      const y = Math.round(box.y), t = Date.now(); go(y); const ms = Date.now() - t, ok = await until(() => !recs().length, 3500, 400); log.push([k, ok ? 1 : 0, ms, y]);
-      if (r === 0 && !ok) shot(`38-after-${k}`);
+      if (!recs().length) { key('next'); if (!await until(own, 8000, 500)) { log.push([k, 'no card']); continue; } await sleep(2500); }
+      await at(2); await sleep(1200); const t = Date.now(); go(); const ms = Date.now() - t, ok = await until(() => !recs().length, 3500, 400); log.push([k, ok ? 1 : 0, ms]);
+      if (!ok && log.filter(v => v[1] === 0).length < 4) shot(`38-after-${k}-${r}`);
     }
     const sum = {}; for (const [k, ok] of log) { sum[k] = sum[k] || [0, 0]; sum[k][1]++; if (ok === 1) sum[k][0]++; }
-    console.log('    손짓', JSON.stringify(sum), JSON.stringify(log)); result.info.dismiss = sum;
-    // 끄는 도중의 모습
-    if (!recs().length) { key('next'); await until(own, 8000, 500); await sleep(2500); }
-    const b = btn('n_title') || btn('n_line'); if (b) { const y = Math.round(b.y); sh([`input motionevent DOWN ${X(.16)} ${y}`, ...[.2, .25, .3, .35, .4, .45, .5].map(v => `input motionevent MOVE ${X(v)} ${y}`)].join('; ')); shot('39-mid'); sh(`input motionevent MOVE ${X(.7)} ${y}; input motionevent MOVE ${X(.9)} ${y}; input motionevent UP ${X(.95)} ${y}`); }
+    console.log('    손짓', y, JSON.stringify(sum), JSON.stringify(log)); result.info.dismiss = sum;
     console.log(sh('dumpsys activity service com.android.systemui/.SystemUIService NotificationDismissibilityProviderImpl').slice(0, 900)); console.log(sh('dumpsys activity service com.android.systemui/.SystemUIService KeyguardStateController').slice(0, 1500));
     await shut();
   },
