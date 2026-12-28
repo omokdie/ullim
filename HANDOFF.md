@@ -112,6 +112,7 @@ APK 서명 키는 세션 컨테이너에만 있으므로 사용자에게 보관�
   ② 두 모양을 **같은 번호**로 바꿔 끼우면 SystemUI 가 '미디어가 끝남'으로 보고 그 번호의 알림을 사용자가 치운 것처럼 지움(14 에서 0.2초 뒤에 사라짐) → 번호를 나눔.
   ③ 그 방송이 올 때 `isKeyguardLocked()` 가 아직 참일 수 있음 → 다시 묻지 않고 풀린 것으로 침.
 - 미디어 알림이 아닌 보통 알림은 멈춘 동안(ongoing 아님) 짝지은 워치로도 건너감 → `setLocalOnly(true)` ( https://developer.android.com/training/wearables/notifications/bridger ).
+- 묶음 열쇠(group)가 없는 알림이 둘 이상이면 시스템이 '울림 2' 한 줄로 묶어 단추가 가려짐(13 ~ 15 에서 수면 타이머 알림과 함께 있을 때 봄, https://developer.android.com/develop/ui/views/notifications/group ) → 울림 모양에 `setGroup(CH_OWN)`. 시험: `live` 의 `not_bundled`.
 - 아직 실제 갤럭시에서 못 본 것: One UI 의 빠른 설정 창에 있는 미디어 칸은 울림 모양일 때 비어 보일 수 있음, 알림의 바탕색(colorized)이 어떻게 나오는지.
 - 시험: `android_device.mjs` 의 `card` (단추 · 잠금 · 풀림 · 설정 · 권한), `ui_motion_test.py` 의 `noti_button`.
 - PC: 작업 표시줄 미리보기 단추(`updateThumbar`)도 재생 중에는 울림 아이콘(`tb_ullim`), 밝은 작업 표시줄이면 짙은 그림(`_l` — 앱의 테마가 아니라 `shouldUseDarkColorsForSystemIntegratedUI`). Windows 의 미디어 컨트롤(SMTC)은 시스템이 그림.
