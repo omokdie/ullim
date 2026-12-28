@@ -113,7 +113,8 @@ APK 서명 키는 세션 컨테이너에만 있으므로 사용자에게 보관�
   ③ 그 방송이 올 때 `isKeyguardLocked()` 가 아직 참일 수 있음 → 다시 묻지 않고 풀린 것으로 침.
 - 미디어 알림이 아닌 보통 알림은 멈춘 동안(ongoing 아님) 짝지은 워치로도 건너감 → `setLocalOnly(true)` ( https://developer.android.com/training/wearables/notifications/bridger ).
 - 묶음 열쇠(group)가 없는 알림이 둘 이상이면 시스템이 '울림 2' 한 줄로 묶어 단추가 가려짐(13 ~ 15 에서 수면 타이머 알림과 함께 있을 때 봄, https://developer.android.com/develop/ui/views/notifications/group ) → 울림 모양에 `setGroup(CH_OWN)`. 시험: `live` 의 `not_bundled`.
-- 아직 실제 갤럭시에서 못 본 것: One UI 의 빠른 설정 창에 있는 미디어 칸은 울림 모양일 때 비어 보일 수 있음, 알림의 바탕색(colorized)이 어떻게 나오는지.
+- **1.5.0 은 2026-12-28 공개함.** 아직 실제 갤럭시에서 못 본 것: One UI 의 빠른 설정 창에 있는 미디어 칸은 울림 모양일 때 비어 보일 수 있음, 알림의 바탕색(colorized)이 어떻게 나오는지 (사용자에게 알림).
+- 다음에 손볼 것: 재생 중에 휴대폰이 밝은 화면 ↔ 어두운 화면으로 바뀌면 알림의 바깥 바탕(`setColor`)만 다음에 알림이 바뀔 때까지 옛 색 — `PlaybackService.onConfigurationChanged` 에서 `repaint()` 하면 됨 (안쪽 카드는 시스템이 알아서 바꿈).
 - 시험: `android_device.mjs` 의 `card` (단추 · 잠금 · 풀림 · 설정 · 권한), `ui_motion_test.py` 의 `noti_button`.
 - PC: 작업 표시줄 미리보기 단추(`updateThumbar`)도 재생 중에는 울림 아이콘(`tb_ullim`), 밝은 작업 표시줄이면 짙은 그림(`_l` — 앱의 테마가 아니라 `shouldUseDarkColorsForSystemIntegratedUI`). Windows 의 미디어 컨트롤(SMTC)은 시스템이 그림.
 
@@ -189,6 +190,7 @@ APK 서명 키는 세션 컨테이너에만 있으므로 사용자에게 보관�
     작은 창 모습으로 바꾸고(홈으로 나가며 저절로 뜰 때는 35+ 의 `isTransitioningToPip`), `.pip.grow`(app.css)가 아직 큰 화면의 맨 위 2:1 자리에 다 줄어든 모습 그대로 그려 둠 = `sourceRectHint` 와 같은 자리라 글자가 튀지 않고 이어짐.
   - **위치를 알리는 때**: 자리가 옮겨지면(`seeked`) 바로 `seekShown()` → 알림 · 잠금 화면 · 위젯. 전에는 이어 듣기(곡을 읽은 뒤에 자리를 옮김)와 '이전 곡'(처음부터)이 30초마다 맞추는 때까지 0초 · 옛 자리로 보였음 (1.3.2 까지).
   - 위젯을 고르는 화면의 미리 보기(`Widgets.preview`, 35+)는 하루 한 번만 그림 (시스템도 한 시간에 몇 번으로 막음).
+  - 펼친 화면(2076×2152)으로 바꿀 때 그래픽 카드 없는 가상 기기는 한 장면에 5초가 넘어 '응답하지 않음' 창이 뜨기도 함(1.4.0 · 1.5.0 모두, 돌릴 때마다 다름). 그 창이 남으면 다음 부분의 누르기가 [앱 닫기]에 맞아 앱이 꺼짐 → 시험이 [대기]를 눌러 사라졌는지까지 봄.
   - 가상 기기 시험이 어느 부분부터 줄줄이 틀리면 앱보다 **화면이 잠겨 있지 않은지** 먼저 볼 것: 17 은 `wm dismiss-keyguard` 한 번으로 안 풀릴 때가 있어(잠금 화면 시험 뒤) 화면이 꺼진 채 나머지가 모두 틀렸음 → `wake()` 가 부분마다 풀렸는지 확인.
     앱을 지우고 바로 다시 깔아 켜면 14 가 '최근 앱에서 지우는 중'으로 보고 새 앱을 죽임 → `install()` 이 2.5초 기다림.
   - **작은 판(36.1 · 37.1 · 37.2)에도 새 함수가 들어온다.** `SDK_INT >= 36` 은 36.0 도 참이므로 그 함수가 언제 생겼는지 볼 것. `build/android_lint.sh`(가상 기기 시험의 lint 작업)가 API 24 ~ 37 전체를 검사함.

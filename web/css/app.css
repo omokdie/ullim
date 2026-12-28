@@ -3,7 +3,7 @@
    배터리: 유리 흐림은 재생 막대 · 아래 메뉴 · 메뉴 창에만 (설정에서 끔: html[data-glass]). 스크롤하면 함께 다시 계산해야 하는 곳(위 막대 · 왼쪽 메뉴)에는 쓰지 않음
    html 에 붙는 이름: .moving 무언가 움직이는 중 · .sheeting 재생 화면이 오르내리는 중 · .asleep 화면이 안 보임 · .saving 배터리 절약 · .pip 떠 있는 작은 창 · [data-fold] 반쯤 접힘 */
 :root {
-  --bg: #05060b; --bg2: #11131b;
+  --bg: #08090e; --bg2: #12141b;
   --panel: rgba(255, 255, 255, .055); --panel2: rgba(255, 255, 255, .1); --solid: #1a1c26;
   --line: rgba(255, 255, 255, .1); --line2: rgba(255, 255, 255, .2);
   --text: #f6f7fc; --muted: rgba(230, 234, 250, .7); --faint: rgba(230, 234, 250, .46);
@@ -15,14 +15,70 @@
   --tint: var(--accent); --tint2: var(--accent); --tint-ink: var(--ink);        /* 재생 화면: 앨범 색 (js applyTint). --tint · --tint2 글자 · 물결, --t1 → --t3 채우는 그라데이션 */
   --sat: env(safe-area-inset-top, 0px); --sar: env(safe-area-inset-right, 0px); --sab: env(safe-area-inset-bottom, 0px); --sal: env(safe-area-inset-left, 0px);      /* 안드로이드 앱에서는 앱이 알려 준 값 */
   --ease-move: cubic-bezier(.22, 1, .36, 1); --ease-spring: cubic-bezier(.3, 1.35, .5, 1);
+  /* 배경의 빛: 위쪽에만 앨범 색이 옅게 비치고 아래로 갈수록 차분한 바탕(--base) */
+  --base: color-mix(in srgb, var(--amb-c) 8%, var(--bg));
+  --ambient: radial-gradient(100vmax 54vmax at 6% -16%, color-mix(in srgb, var(--amb) 42%, transparent), transparent 70%),
+    radial-gradient(64vmax 44vmax at 108% -2%, color-mix(in srgb, var(--amb-b) 28%, transparent), transparent 72%),
+    linear-gradient(180deg, color-mix(in srgb, var(--amb) 14%, var(--bg)), var(--base) 60%);
+  /* 은은한 유리 (어두운 화면): --gl 판의 바탕 · --gl-rim 가장자리의 가는 빛 · --gl-in 두께 · --gl-drop 그림자 · --lift 단추의 그림자 · --glass-bg 떠 있는 막대의 바탕색 */
+  --gl: linear-gradient(180deg, rgba(255, 255, 255, .092), rgba(255, 255, 255, .066)); --gl-f: linear-gradient(180deg, rgba(255, 255, 255, .06), rgba(255, 255, 255, .025)); --frost: blur(26px) saturate(1.4);
+  --gl-rim: inset 0 0 0 .5px rgba(255, 255, 255, .085), inset 0 .8px .5px -.3px rgba(255, 255, 255, .17); --gl-in: 0 0 0 0 transparent;
+  --gl-drop: 0 6px 18px -12px rgba(0, 0, 0, .4); --lift: 0 2px 6px -3px rgba(0, 0, 0, .3); --art-rim: inset 0 0 0 .5px rgba(255, 255, 255, .13);
+  --gl-ring: linear-gradient(168deg, rgba(255, 255, 255, .3), rgba(255, 255, 255, .1) 26%, rgba(255, 255, 255, .07) 74%, rgba(255, 255, 255, .15));
+  --glass-bg: rgba(25, 27, 37, .64); --glass-line: rgba(255, 255, 255, .1); --menu-bg: color-mix(in srgb, var(--amb) 10%, rgba(29, 31, 42, .8)); --tb-bg: rgba(25, 27, 37, .3); --dim: rgba(4, 5, 12, .46);
+  --glass-shadow: 0 10px 28px -10px rgba(0, 0, 0, .5), 0 1px 5px rgba(0, 0, 0, .14);
+  --pill: linear-gradient(180deg, rgba(255, 255, 255, .15), rgba(255, 255, 255, .115));        /* 고른 자리 */
+  /* 색을 채운 단추: 그라데이션 위에 옅은 빛만 */
+  --grad: linear-gradient(115deg, var(--g1), var(--g2) 52%, var(--g3)); --lit: linear-gradient(100deg, var(--l1), var(--l2) 50%, var(--l3));
+  --glow: color-mix(in srgb, var(--g2) 26%, transparent);
+  --gem: linear-gradient(180deg, rgba(255, 255, 255, .13), rgba(255, 255, 255, 0) 55%), var(--grad); --gem-rim: inset 0 .8px .6px -.2px rgba(255, 255, 255, .34), inset 0 0 0 .5px rgba(255, 255, 255, .1);
+  /* 손잡이(슬라이더 · 스위치), 홈(고르는 칸 · 찾기) */
+  --knob: #fff; --knob-on: #fff; --knob-sh: 0 1px 4px rgba(0, 0, 0, .3), 0 0 0 .5px rgba(0, 0, 0, .06);
+  --groove: rgba(255, 255, 255, .07); --groove-sh: inset 0 0 0 .5px rgba(255, 255, 255, .04);
+  --field: rgba(255, 255, 255, .11); --field-rim: inset 0 0 0 .5px rgba(255, 255, 255, .1);                /* 유리판 안에 놓인 단추 · 고르는 목록 */
+  --bead: linear-gradient(180deg, rgba(255, 255, 255, .2), transparent 58%);                                  /* 색 방울에 맺힌 빛 */
+  --viz: rgba(255, 255, 255, .92);
+  --bar-h: 84px; --side-w: 236px; --gap: 12px; --top-h: 64px;
+  --nav-h: 62px; --mini-h: 62px;
+  --font: system-ui, -apple-system, "Segoe UI", "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", Roboto, sans-serif;
+  color-scheme: dark;
+}
+:root[data-theme="light"] {
+  --bg: #f1f2f7; --bg2: #ffffff;
+  --panel: rgba(255, 255, 255, .34); --panel2: rgba(255, 255, 255, .52); --solid: #ffffff;
+  --line: rgba(24, 32, 64, .1); --line2: rgba(24, 32, 64, .18);
+  --text: #0e111b; --muted: rgba(18, 24, 46, .74); --faint: rgba(18, 24, 46, .54);
+  --track: rgba(24, 32, 64, .14); --sw-off: rgba(24, 32, 64, .17);
+  --accent: #1273e6; --accent-soft: rgba(18, 115, 230, .13); --l1: #2f5cf0; --l2: #1273e6; --l3: #0a86b8;
+  --amb: #a9c2ff; --amb-b: #a5e2f2; --amb-c: #cfc0ff;
+  --base: color-mix(in srgb, var(--amb-c) 7%, var(--bg));
+  --ambient: radial-gradient(100vmax 54vmax at 6% -16%, color-mix(in srgb, var(--amb) 42%, transparent), transparent 70%),
+    radial-gradient(64vmax 44vmax at 108% -2%, color-mix(in srgb, var(--amb-b) 30%, transparent), transparent 72%),
+    linear-gradient(180deg, color-mix(in srgb, var(--amb) 11%, var(--bg)), var(--base) 60%);
+  --glass-bg: rgba(252, 252, 255, .7); --glass-line: rgba(255, 255, 255, .8); --menu-bg: color-mix(in srgb, var(--amb) 7%, rgba(252, 252, 255, .82)); --tb-bg: rgba(255, 255, 255, .3); --dim: rgba(30, 36, 70, .24);
+  --glass-shadow: 0 10px 26px -10px rgba(40, 52, 96, .24), 0 1px 4px rgba(40, 52, 96, .07);
+  --gl: linear-gradient(180deg, rgba(255, 255, 255, .8), rgba(255, 255, 255, .7)); --gl-f: linear-gradient(180deg, rgba(255, 255, 255, .3), rgba(255, 255, 255, .1));
+  --gl-rim: inset 0 0 0 .5px rgba(255, 255, 255, .7), 0 0 0 .5px rgba(30, 42, 90, .05); --gl-in: 0 0 0 0 transparent;
+  --gl-drop: 0 6px 16px -12px rgba(40, 52, 96, .22); --lift: 0 2px 6px -3px rgba(40, 52, 96, .22); --art-rim: inset 0 0 0 .5px rgba(24, 32, 64, .1);
+  --gl-ring: linear-gradient(168deg, #fff, rgba(255, 255, 255, .7) 30%, rgba(255, 255, 255, .5) 74%, rgba(255, 255, 255, .85));
+  --pill: linear-gradient(180deg, rgba(24, 32, 64, .085), rgba(24, 32, 64, .07));
+  --knob-sh: 0 1px 4px rgba(24, 32, 64, .28), 0 0 0 .5px rgba(24, 32, 64, .08);
+  --groove: rgba(24, 32, 64, .06); --groove-sh: inset 0 0 0 .5px rgba(24, 32, 64, .03);
+  --field: rgba(24, 32, 64, .065); --field-rim: inset 0 0 0 .5px rgba(24, 32, 64, .04);
+  --viz: rgba(18, 20, 26, .78);
+  color-scheme: light;
+}
+/* 진한 유리: 재생 화면은 늘 이 모습. 다른 화면은 설정 › 화면에서 [진하게]를 골랐을 때만 (1.5.0 의 모습 — 목록 · 설정에서는 너무 과하다는 말씀에 1.5.1 부터 위의 은은한 유리가 기본)
+   --gl 비스듬히 스미는 빛 · --gl-rim 가장자리에 맺힌 빛(왼쪽 위 · 오른쪽 아래) · --gl-in 유리의 두께 · --pill 고른 자리의 유리알 · --gem 색을 채운 유리알(위쪽에 맺힌 빛 + 그라데이션) · --knob 도톰한 손잡이 */
+:root[data-glass="rich"], .player {
+  --bg: #05060b; --bg2: #11131b;
   --amb1: 88%; --amb2: 72%; --amb3: 70%;
-  --glow: color-mix(in srgb, var(--g2) 68%, transparent);                       /* 색을 채운 단추가 아래로 흘리는 빛 */
+  --glow: color-mix(in srgb, var(--g2) 68%, transparent);
   --ambient: radial-gradient(64vmax 50vmax at 4% -10%, color-mix(in srgb, var(--amb) var(--amb1), transparent), transparent 72%),
     radial-gradient(56vmax 46vmax at 104% 12%, color-mix(in srgb, var(--amb-b) var(--amb2), transparent), transparent 72%),
     radial-gradient(66vmax 48vmax at 78% 112%, color-mix(in srgb, var(--amb-c) var(--amb3), transparent), transparent 74%),
     radial-gradient(50vmax 40vmax at -8% 96%, color-mix(in srgb, var(--amb-b) var(--amb2), transparent), transparent 72%),
     linear-gradient(150deg, color-mix(in srgb, var(--amb) 34%, var(--bg)), color-mix(in srgb, var(--amb-b) 26%, var(--bg)) 46%, color-mix(in srgb, var(--amb-c) 38%, var(--bg)));
-  /* 유리 (어두운 화면): --gl 비스듬히 스미는 빛 · --gl-rim 가장자리에 맺힌 빛(왼쪽 위 · 오른쪽 아래) · --gl-in 유리의 두께 · --gl-drop 그림자 · --glass-bg 떠 있는 막대의 바탕색 */
   --gl: linear-gradient(158deg, rgba(255, 255, 255, .17), rgba(255, 255, 255, .07) 34%, rgba(255, 255, 255, .045) 64%, rgba(255, 255, 255, .11));
   --gl-f: var(--gl); --frost: blur(24px) saturate(1.8);
   --gl-rim: inset 0 0 0 .5px rgba(255, 255, 255, .15), inset 1px 1.2px .8px -.4px rgba(255, 255, 255, .6), inset -1px -1.2px .8px -.4px rgba(255, 255, 255, .3);
@@ -31,29 +87,18 @@
   --gl-ring: linear-gradient(128deg, rgba(255, 255, 255, .95), color-mix(in srgb, var(--l3) 42%, rgba(255, 255, 255, .3)) 9%, rgba(255, 255, 255, .12) 24%, rgba(255, 255, 255, .06) 62%, color-mix(in srgb, var(--l1) 40%, rgba(255, 255, 255, .24)) 88%, rgba(255, 255, 255, .8));
   --glass-bg: rgba(20, 22, 34, .47); --glass-line: rgba(255, 255, 255, .13); --menu-bg: color-mix(in srgb, var(--amb) 20%, rgba(22, 24, 38, .62)); --tb-bg: rgba(20, 22, 34, .3); --dim: rgba(4, 5, 12, .42);
   --glass-shadow: 0 18px 44px -8px rgba(0, 0, 0, .55), 0 3px 10px rgba(0, 0, 0, .22);
-  --pill: linear-gradient(165deg, rgba(255, 255, 255, .26), rgba(255, 255, 255, .1) 55%, rgba(255, 255, 255, .17));        /* 고른 자리에 놓이는 유리알 */
-  /* 색을 채운 유리알: 위쪽에 맺힌 빛 + 그라데이션 */
-  --grad: linear-gradient(115deg, var(--g1), var(--g2) 52%, var(--g3)); --lit: linear-gradient(100deg, var(--l1), var(--l2) 50%, var(--l3));
+  --pill: linear-gradient(165deg, rgba(255, 255, 255, .26), rgba(255, 255, 255, .1) 55%, rgba(255, 255, 255, .17));
   --gem: linear-gradient(180deg, rgba(255, 255, 255, .34), rgba(255, 255, 255, .04) 46%, rgba(255, 255, 255, 0) 60%, rgba(255, 255, 255, .14)), var(--grad);
   --gem-rim: inset 0 1px 1px rgba(255, 255, 255, .6), inset 0 0 0 .5px rgba(255, 255, 255, .28), inset 0 -1px 1px rgba(255, 255, 255, .22);
-  /* 손잡이(슬라이더 · 스위치)는 도톰한 유리알, 홈(고르는 칸 · 찾기)은 살짝 파인 유리 */
   --knob: linear-gradient(180deg, #fff, #eef1fa 60%, #fff); --knob-on: linear-gradient(180deg, rgba(255, 255, 255, .82), rgba(255, 255, 255, .38) 55%, rgba(255, 255, 255, .72));
   --knob-sh: 0 2px 7px rgba(0, 0, 0, .34), 0 0 0 .5px rgba(0, 0, 0, .1), inset 0 1px 1px #fff, inset 0 -1px 2px rgba(60, 74, 130, .2);
   --groove: rgba(255, 255, 255, .07); --groove-sh: inset 0 1px 3px rgba(0, 0, 0, .3), inset 0 -.5px .5px rgba(255, 255, 255, .22);
-  --viz: rgba(255, 255, 255, .92);
-  --bar-h: 84px; --side-w: 236px; --gap: 12px; --top-h: 64px;
-  --nav-h: 62px; --mini-h: 62px;
-  --font: system-ui, -apple-system, "Segoe UI", "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", Roboto, sans-serif;
-  color-scheme: dark;
+  --field: linear-gradient(158deg, rgba(255, 255, 255, .2), rgba(255, 255, 255, .09) 40%, rgba(255, 255, 255, .13)); --field-rim: var(--gl-rim), var(--lift);
+  --bead: radial-gradient(62% 40% at 50% 14%, rgba(255, 255, 255, .7), transparent), linear-gradient(180deg, rgba(255, 255, 255, .16), transparent 50%, rgba(255, 255, 255, .3));
+  --base: transparent; --lift: 0 4px 14px -6px rgba(0, 0, 0, .35); --art-rim: inset 0 0 0 .5px rgba(255, 255, 255, .2), inset 1px 1.2px .8px -.4px rgba(255, 255, 255, .55), inset -1px -1px .8px -.4px rgba(255, 255, 255, .25);
 }
-:root[data-theme="light"] {
+:root[data-theme="light"][data-glass="rich"], :root[data-theme="light"] .player {
   --bg: #eef1f8; --bg2: #ffffff;
-  --panel: rgba(255, 255, 255, .34); --panel2: rgba(255, 255, 255, .52); --solid: #ffffff;
-  --line: rgba(24, 32, 64, .1); --line2: rgba(24, 32, 64, .18);
-  --text: #0e111b; --muted: rgba(18, 24, 46, .74); --faint: rgba(18, 24, 46, .54);
-  --track: rgba(24, 32, 64, .14); --sw-off: rgba(24, 32, 64, .17);
-  --accent: #1273e6; --accent-soft: rgba(18, 115, 230, .13); --l1: #2f5cf0; --l2: #1273e6; --l3: #0a86b8;
-  --amb: #a9c2ff; --amb-b: #a5e2f2; --amb-c: #cfc0ff;
   --glass-bg: rgba(255, 255, 255, .5); --glass-line: rgba(255, 255, 255, .8); --menu-bg: color-mix(in srgb, var(--amb) 16%, rgba(250, 251, 255, .56)); --tb-bg: rgba(255, 255, 255, .3); --dim: rgba(30, 36, 70, .26);
   --glass-shadow: 0 18px 40px -10px rgba(40, 52, 96, .28), 0 2px 8px rgba(40, 52, 96, .08);
   --gl: linear-gradient(158deg, rgba(255, 255, 255, .9), rgba(255, 255, 255, .5) 38%, rgba(255, 255, 255, .42) 64%, rgba(255, 255, 255, .7));
@@ -64,21 +109,21 @@
   --gl-ring: linear-gradient(128deg, #fff, rgba(255, 255, 255, .85) 14%, rgba(255, 255, 255, .5) 50%, color-mix(in srgb, var(--g2) 26%, rgba(255, 255, 255, .8)) 88%, #fff);
   --pill: linear-gradient(165deg, #fff, rgba(255, 255, 255, .72) 55%, rgba(255, 255, 255, .92));
   --groove: rgba(24, 32, 64, .06); --groove-sh: inset 0 1px 3px rgba(24, 32, 64, .14), inset 0 -.5px .5px #fff;
-  --viz: rgba(18, 20, 26, .78);
-  color-scheme: light;
+  --field: var(--gl);
 }
 /* 유리 끔 (배터리 절약): 뒤를 흐리는 일만 없음 — 바탕을 거의 불투명하게 깔고, 가장자리의 빛 · 두께는 그대로 (한 번 그려 두면 전기를 더 쓰지 않음) */
-:root[data-glass="off"] { --frost: none; --glass-bg: color-mix(in srgb, var(--amb) 26%, rgba(22, 24, 34, .97)); --menu-bg: var(--solid); }
+:root[data-glass="off"] { --frost: none; --glass-bg: color-mix(in srgb, var(--amb) 12%, rgba(27, 29, 39, .97)); --menu-bg: var(--solid); }
 :root[data-glass="off"][data-theme="light"] { --glass-bg: rgba(250, 251, 255, .97); --menu-bg: var(--solid); }
 /* 옛 화면 엔진(크롬 110 이하)은 색을 섞지 못함 → 섞던 곳만 비슷하게. 변수에 든 color-mix 는 모르는 값이 되어 그 줄 전체가 사라지므로 꼭 필요 */
 @supports not (color: color-mix(in srgb, red, blue)) {
-  :root { --menu-bg: rgba(30, 32, 46, .8); --glow: rgba(0, 0, 0, .3); --veil: rgba(8, 9, 16, .34);
-    --gl-ring: linear-gradient(128deg, rgba(255, 255, 255, .95), rgba(255, 255, 255, .34) 9%, rgba(255, 255, 255, .12) 24%, rgba(255, 255, 255, .06) 62%, rgba(255, 255, 255, .28) 88%, rgba(255, 255, 255, .7));
-    --ambient: linear-gradient(var(--veil), var(--veil)), radial-gradient(64vmax 50vmax at 4% -10%, var(--amb), transparent 72%), radial-gradient(56vmax 46vmax at 104% 12%, var(--amb-b), transparent 72%),
-      radial-gradient(66vmax 48vmax at 78% 112%, var(--amb-c), transparent 74%), linear-gradient(var(--bg), var(--bg)); }
-  :root[data-theme="light"] { --menu-bg: rgba(250, 251, 255, .8); --glow: rgba(40, 52, 96, .3); --veil: rgba(246, 247, 252, .34);
+  :root { --menu-bg: rgba(30, 32, 44, .88); --glow: rgba(0, 0, 0, .22); --veil: rgba(8, 9, 14, .74);
+    --base: var(--bg); --ambient: linear-gradient(var(--veil), var(--veil)), radial-gradient(100vmax 54vmax at 6% -16%, var(--amb), transparent 70%), radial-gradient(64vmax 44vmax at 108% -2%, var(--amb-b), transparent 72%), linear-gradient(var(--bg), var(--bg)); }
+  :root[data-theme="light"] { --menu-bg: rgba(252, 252, 255, .88); --glow: rgba(40, 52, 96, .22); --veil: rgba(246, 247, 252, .62); }
+  :root[data-glass="rich"], .player { --glow: rgba(0, 0, 0, .3); --veil: rgba(8, 9, 16, .34);
+    --gl-ring: linear-gradient(128deg, rgba(255, 255, 255, .95), rgba(255, 255, 255, .34) 9%, rgba(255, 255, 255, .12) 24%, rgba(255, 255, 255, .06) 62%, rgba(255, 255, 255, .28) 88%, rgba(255, 255, 255, .7)); }
+  :root[data-theme="light"][data-glass="rich"], :root[data-theme="light"] .player { --glow: rgba(40, 52, 96, .3); --veil: rgba(246, 247, 252, .34);
     --gl-ring: linear-gradient(128deg, #fff, rgba(255, 255, 255, .85) 14%, rgba(255, 255, 255, .5) 50%, rgba(255, 255, 255, .85) 88%, #fff); }
-  :root[data-glass="off"]:not([data-theme="light"]) { --glass-bg: rgba(22, 24, 34, .97); --menu-bg: var(--solid); }
+  :root[data-glass="off"]:not([data-theme="light"]) { --glass-bg: rgba(27, 29, 39, .97); --menu-bg: var(--solid); }
 }
 
 * { box-sizing: border-box; }
@@ -102,7 +147,7 @@ input, select { font: inherit; color: inherit; }
 @supports (height: 1dvh) { :root { --vh: 100dvh; } }      /* 크롬 108 부터 */
 
 /* ---------- 리퀴드 글라스 ----------
-   .glass  떠 있는 유리 (재생 막대 · 아래 메뉴 · 메뉴 창): 비스듬히 스미는 빛 + 뒤 화면 흐림 · 굴절(js/glass.js) + 가장자리를 따라 도는 빛(::before) + 두께
+   .glass  떠 있는 유리 (재생 막대 · 아래 메뉴 · 메뉴 창): 옅은 바탕 + 뒤 화면 흐림 · 가장자리의 살짝 휜 빛(js/glass.js) + 가장자리를 따라 도는 가는 빛(::before)
    .gc     배경 위에 놓인 유리판 (카드 · 왼쪽 메뉴 · 단추): 뒤에 흐릴 것이 배경의 빛뿐이라 흐림 없이도 똑같이 보임 → 한 번 그려 두고 스크롤해도 다시 계산하지 않음 */
 .glass {
   background: var(--gl-f), var(--glass-bg); border: 0;
@@ -113,7 +158,7 @@ input, select { font: inherit; color: inherit; }
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
   mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
 }
-:root[data-glass="light"] .glass, :root[data-glass="rich"] .glass { -webkit-backdrop-filter: blur(16px) saturate(1.8); backdrop-filter: blur(16px) saturate(1.8); }
+:root:not([data-glass="off"]) .glass { -webkit-backdrop-filter: blur(20px) saturate(1.4); backdrop-filter: blur(20px) saturate(1.4); }
 /* 막대의 유리는 맨 뒤에 따로 깐 한 장(.gbg): 그 위의 글자 · 진행 막대 · 단추가 바뀔 때 유리까지 다시 계산하지 않게 */
 .gbg { position: absolute; z-index: -1; inset: 0; border-radius: inherit; pointer-events: none; }
 .pbar, .bnav { --muted: rgba(238, 241, 253, .86); text-shadow: 0 0 6px rgba(8, 12, 28, .55), 0 0 2px rgba(8, 12, 28, .4); }      /* 뒤에 밝은 그림이 지나가도 읽히게: 조금 더 진한 글자 + 글자 둘레의 옅은 그늘 */
@@ -133,7 +178,7 @@ input, select { font: inherit; color: inherit; }
 .brand img { width: 30px; height: 30px; border-radius: 9px; }
 .side .brand { padding: 4px 10px 16px; }
 .snav { position: relative; display: grid; gap: 2px; }
-.snav .ind { position: absolute; left: 0; right: 0; top: 0; height: 44px; border-radius: 22px; background: var(--pill); box-shadow: var(--gl-rim), 0 6px 16px -6px rgba(0, 0, 0, .35); transform: translateY(calc(var(--i, 0) * 46px)); transition: opacity .2s; }
+.snav .ind { position: absolute; left: 0; right: 0; top: 0; height: 44px; border-radius: 22px; background: var(--pill); box-shadow: var(--gl-rim), var(--lift); transform: translateY(calc(var(--i, 0) * 46px)); transition: opacity .2s; }
 .ind.off { opacity: 0; }
 .snav button { position: relative; display: flex; align-items: center; gap: 14px; height: 44px; padding: 0 14px; border-radius: 22px; color: var(--muted); font-weight: 650; font-size: 14.5px; }
 .snav button:hover:not(.on) { background: var(--panel2); color: var(--text); }
@@ -164,6 +209,8 @@ input, select { font: inherit; color: inherit; }
   -webkit-mask: linear-gradient(#000 calc(100% - 34px), transparent); mask: linear-gradient(#000 calc(100% - 34px), transparent);
 }
 .main.scrolled .topbar::before { opacity: 1; }
+/* 아래의 떠 있는 막대 밑으로도 스며들 듯: 막대 사이 · 둘레로 잘린 글자와 그림이 어지럽게 비치지 않게 */
+.main::after { content: ''; position: absolute; z-index: 2; left: 0; right: 0; bottom: 0; height: calc(var(--bar-h) + var(--gap) * 2 + 26px); pointer-events: none; background: linear-gradient(transparent, var(--base) 88%); opacity: .82; }
 .topbar .brand.m { display: none; }
 .tbtitle { font-size: 18px; font-weight: 750; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 0; transition: opacity .2s; margin-left: 4px; }
 .topbar.titled .tbtitle { opacity: 1; }
@@ -260,9 +307,12 @@ input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border: 0; bord
 .seg button[aria-pressed="true"] { background: var(--gem); color: var(--ink); box-shadow: var(--gem-rim), 0 4px 12px -4px var(--glow); }
 select.sel { background: var(--gl); box-shadow: var(--gl-rim); border: 0; border-radius: 17px; padding: 7px 14px; color: var(--text); }
 select.sel option { background: var(--solid); }
-.btn { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 16px; border-radius: 18px; background: var(--gl); box-shadow: var(--gl-rim), 0 4px 12px -6px rgba(0, 0, 0, .35); border: 0; color: var(--text); font-size: 13px; font-weight: 650; transition: transform .3s var(--ease-spring); }
+.gc select.sel { background: var(--field); }
+.btn { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 16px; border-radius: 18px; background: var(--gl); box-shadow: var(--gl-rim), var(--lift); border: 0; color: var(--text); font-size: 13px; font-weight: 650; transition: transform .3s var(--ease-spring); }
 :is(.btn, .chip, .gchip, .shead .more):hover { background: var(--gl), var(--panel2); }
 :is(.btn, .chip, .gchip, .shead .more, .shead .arrow):active { transform: scale(.95); transition-duration: .06s; }
+.gc .btn:not(.primary) { background: var(--field); box-shadow: var(--field-rim); }
+.gc .btn:not(.primary):hover { background: linear-gradient(var(--panel2), var(--panel2)), var(--field); }
 .btn .i { width: 16px; height: 16px; }
 .btn.primary { background: var(--gem); color: var(--ink); box-shadow: var(--gem-rim), 0 8px 20px -6px var(--glow); }
 .btn.ghost { background: none; }
@@ -285,7 +335,7 @@ select.sel option { background: var(--solid); }
 .home { padding-top: 2px; }
 .gchips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: 0 -28px 6px -18px; padding: 6px 28px 10px 18px; }
 .gchips::-webkit-scrollbar { display: none; }
-.gchip { flex: none; height: 38px; padding: 0 16px; border-radius: 19px; background: var(--gl); box-shadow: var(--gl-rim), 0 4px 14px -6px rgba(0, 0, 0, .35); transition: transform .3s var(--ease-spring); font-weight: 650; font-size: 13.5px; display: inline-flex; align-items: center; gap: 7px; }
+.gchip { flex: none; height: 38px; padding: 0 16px; border-radius: 19px; background: var(--gl); box-shadow: var(--gl-rim), var(--lift); transition: transform .3s var(--ease-spring); font-weight: 650; font-size: 13.5px; display: inline-flex; align-items: center; gap: 7px; }
 .gchip small { color: var(--muted); font-weight: 500; font-size: 12px; }
 .shelf { margin: 10px 0 30px; content-visibility: auto; contain-intrinsic-size: auto 340px; }      /* 화면 밖의 줄은 배치 · 그리기를 건너뜀 */
 .shead { display: flex; align-items: center; gap: 6px; margin-bottom: 14px; }
@@ -314,7 +364,7 @@ select.sel option { background: var(--solid); }
 }
 .ptile .pplay .i { width: 20px; height: 20px; }
 .ptile:hover .pplay, .ptile:focus-within .pplay { opacity: 1; transform: none; }
-.ptile .mosaic::after { content: ''; position: absolute; inset: 0; z-index: 3; border-radius: inherit; pointer-events: none; box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .2), inset 1px 1.2px .8px -.4px rgba(255, 255, 255, .55), inset -1px -1px .8px -.4px rgba(255, 255, 255, .25); }
+.ptile .mosaic::after { content: ''; position: absolute; inset: 0; z-index: 3; border-radius: inherit; pointer-events: none; box-shadow: var(--art-rim); }
 /* 재생 중 테두리는 그림 안쪽에 (옆으로 밀리는 줄이 바깥을 잘라 내지 않게) */
 .ptile.playing .mosaic::after { padding: 3px; box-shadow: none; background: var(--grad);
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
@@ -330,8 +380,8 @@ select.sel option { background: var(--solid); }
 .mosaic .mz.n4 { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; }
 .mosaic .mz img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .mosaic.sm { width: 42px; height: 42px; border-radius: 9px; }
-.mosaic.big { width: 232px; height: 232px; border-radius: 30px; box-shadow: 0 24px 56px -10px rgba(0, 0, 0, .5); }
-.mosaic.big::after { content: ''; position: absolute; z-index: 3; inset: 0; border-radius: inherit; pointer-events: none; background: linear-gradient(152deg, rgba(255, 255, 255, .18), rgba(255, 255, 255, 0) 32%); box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .3), inset 1px 1.4px 1px -.4px rgba(255, 255, 255, .75), inset -1px -1.2px 1px -.4px rgba(255, 255, 255, .4); }
+.mosaic.big { width: 232px; height: 232px; border-radius: 30px; box-shadow: 0 18px 40px -14px rgba(0, 0, 0, .45); }
+.mosaic.big::after { content: ''; position: absolute; z-index: 3; inset: 0; border-radius: inherit; pointer-events: none; box-shadow: var(--art-rim); }
 
 /* 작은 그림 (곡) */
 .th { position: relative; width: 48px; height: 48px; border-radius: 9px; overflow: hidden; background: var(--panel2); display: grid; place-items: center; color: var(--faint); flex: none; }
@@ -357,7 +407,7 @@ select.sel option { background: var(--solid); }
 .cards { display: grid; grid-auto-flow: column; grid-auto-columns: 164px; gap: 18px; overflow-x: auto; scroll-snap-type: x proximity; scrollbar-width: none; overscroll-behavior-x: contain; padding-bottom: 2px; }
 .scard { scroll-snap-align: start; display: flex; flex-direction: column; min-width: 0; cursor: pointer; }
 .scard .th { width: 100%; height: auto; aspect-ratio: 1; border-radius: 20px; }
-.scard .th::after { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .2), inset 1px 1.2px .8px -.4px rgba(255, 255, 255, .55), inset -1px -1px .8px -.4px rgba(255, 255, 255, .25); }
+.scard .th::after { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; box-shadow: var(--art-rim); }
 .scard .t1 { font-weight: 600; margin-top: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .scard .t2 { color: var(--muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ghint { margin: -10px 0 24px; }
@@ -478,10 +528,8 @@ html.sheeting .pl-art { transform-origin: 0 0; }      /* 미니 플레이어의 
 .pl-art.ghost { position: absolute; margin: 0; grid-area: auto; align-self: auto; justify-self: auto; pointer-events: none; }      /* 자리(left · top)는 js 가 pl-main 기준으로: 격자 칸에 묶어 두면 칸의 여백만큼 밀려 보임 */
 .pl-art > .i { width: 30%; height: 30%; }
 .pl-art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.pl-art::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 32%; background: linear-gradient(transparent, rgba(0, 0, 0, .42)); pointer-events: none; }
 /* 그림 위에 얹은 얇은 유리: 가장자리의 빛 + 왼쪽 위에서 비스듬히 스미는 빛 */
 .pl-art::before { content: ''; position: absolute; z-index: 2; inset: 0; border-radius: inherit; pointer-events: none; background: linear-gradient(152deg, rgba(255, 255, 255, .2), rgba(255, 255, 255, 0) 32%); box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .3), inset 1px 1.4px 1px -.4px rgba(255, 255, 255, .75), inset -1px -1.2px 1px -.4px rgba(255, 255, 255, .4); }
-.pl-viz { position: absolute; z-index: 1; left: 6%; right: 6%; bottom: 4%; height: 18%; width: 88%; }
 .pl-meta { width: min(100%, 560px); margin-top: 20px; text-align: center; }
 .pl-meta .t { font-size: 24px; font-weight: 800; letter-spacing: -.3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pl-meta .s { color: var(--muted); font-size: 14.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
@@ -493,7 +541,8 @@ html.sheeting .pl-art { transform-origin: 0 0; }      /* 미니 플레이어의 
 .pl-tabs button { flex: 1; min-width: 0; height: 40px; padding: 0 4px; border-radius: 20px; font-weight: 700; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: color .2s; }
 .pl-tabs button[aria-selected="true"] { background: var(--pill); box-shadow: var(--gl-rim), 0 4px 14px -5px rgba(0, 0, 0, .4); color: var(--text); }
 /* 새 칸으로 흘러가는 유리알 (js slidePill): 그동안 고른 칸은 글자만 */
-.fly { position: absolute; background: var(--pill); box-shadow: var(--gl-rim), 0 4px 14px -5px rgba(0, 0, 0, .4); will-change: transform; }
+.fly { position: absolute; background: var(--pill); box-shadow: var(--gl-rim), var(--lift); will-change: transform; }
+.player .fly { box-shadow: var(--gl-rim), 0 4px 14px -5px rgba(0, 0, 0, .4); }
 .seg > .fly { background: var(--gem); box-shadow: var(--gem-rim); }
 .flying > button { position: relative; }
 .flying > button:is([aria-pressed="true"], [aria-selected="true"]) { background: none; box-shadow: none; }
@@ -610,6 +659,47 @@ html.sheeting .pl-art { transform-origin: 0 0; }      /* 미니 플레이어의 
 .row2 { display: grid; grid-template-columns: 88px 1fr 74px; align-items: center; gap: 10px; margin-top: 12px; }
 .row2 label { color: var(--muted); font-size: 13px; }
 .row2 output { font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; }
+/* 설정: 첫 화면은 묶음 목록(색 있는 유리알 · 이름 · 지금 값 한 줄), 누르면 그 묶음. 폰은 화면이 넘어가고, 넓으면 두 쪽 (아래 @media · app.js split) */
+.setcols, .setpage { max-width: 760px; margin: 0 auto; padding-bottom: 24px; }
+.setpage { padding-top: 10px; }
+.setpage > h2 { display: none; }
+.setcard { overflow: hidden; margin-bottom: 14px; }
+.setrow { position: relative; display: flex; align-items: center; gap: 15px; width: 100%; min-height: 70px; padding: 12px 16px; text-align: left; transition: background .16s; }
+.setrow + .setrow::before { content: ''; position: absolute; top: 0; left: 70px; right: 20px; height: 1px; background: var(--line); }
+.setrow:active { background: var(--panel2); }
+.setrow:focus-visible { outline-offset: -3px; border-radius: 28px; }
+.setic { width: 39px; height: 39px; flex: none; border-radius: 50%; display: grid; place-items: center; color: #fff; background: linear-gradient(180deg, rgba(255, 255, 255, .13), transparent 55%), var(--c); box-shadow: var(--gem-rim); }
+.setic .i { width: 20px; height: 20px; }
+.setrow .tt { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.setrow b { font-size: 15.5px; font-weight: 650; }
+.setrow small { color: var(--muted); font-size: 12.5px; line-height: 1.4; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.setrow small.lit { color: var(--accent); font-weight: 650; }
+.setrow .go { width: 17px; height: 17px; color: var(--faint); }
+.aboutapp { display: grid; justify-items: center; gap: 2px; padding: 14px 0 26px; }
+.aboutapp img { width: 76px; height: 76px; border-radius: 24px; margin-bottom: 10px; box-shadow: var(--gl-drop); }
+.aboutapp b { font-size: 21px; font-weight: 800; letter-spacing: -.4px; }
+.aboutapp span { color: var(--muted); font-size: 13px; }
+@media (min-width: 640px) and (min-height: 481px) {
+  .setcols { display: grid; grid-template-columns: minmax(214px, 32%) minmax(0, 1fr); gap: 0 26px; align-items: start; max-width: 1060px; margin: 0; }
+  #paneSet { position: sticky; top: 0; padding-top: 4px; }      /* 위 막대 바로 아래에 머묾 (스크롤 상자의 안쪽 여백이 이미 막대만큼) */
+  .setpage { width: 100%; max-width: 720px; margin: 0; padding-top: 0; }
+  .setpage > h2 { display: block; margin: 9px 0 15px 20px; font-size: 20px; font-weight: 780; letter-spacing: -.4px; }
+  .setrow { min-height: 58px; gap: 13px; padding: 8px 14px; }
+  .setrow + .setrow::before { left: 62px; }
+  .setrow:hover { background: var(--panel2); }
+  .setrow.on, .setrow.on:hover { background: var(--pill); }
+  .setic { width: 35px; height: 35px; }
+  .setic .i { width: 18px; height: 18px; }
+  .setrow b { font-size: 14.5px; }
+  .setrow small { font-size: 12px; -webkit-line-clamp: 1; }
+  .setrow .go { display: none; }
+}
+/* 두 쪽이 좁으면(펼친 폴드 · 작은 창) 고르는 칸은 다음 줄에 꽉 차게 */
+@media (min-width: 640px) and (max-width: 1120px) and (min-height: 481px) {
+  .setpage .srow > .seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; width: 100%; }
+  .setpage .srow > .seg:is([data-n="5"], [data-n="6"]) { grid-auto-flow: row; grid-template-columns: repeat(3, 1fr); }
+  .setpage .srow > .seg button { padding-inline: 4px; }
+}
 .sgroup { margin-bottom: 26px; }
 .sgroup h3 { margin: 0 0 8px 20px; font-size: 12.5px; color: var(--muted); font-weight: 700; letter-spacing: .3px; }
 .gc { border-radius: 28px; }
@@ -625,8 +715,7 @@ html.sheeting .pl-art { transform-origin: 0 0; }      /* 미니 플레이어의 
 .swatch small { font-size: 11.5px; color: var(--muted); white-space: nowrap; }
 .bead {
   width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; color: #fff; transition: transform .3s var(--ease-spring);
-  background: radial-gradient(62% 40% at 50% 14%, rgba(255, 255, 255, .7), transparent), linear-gradient(180deg, rgba(255, 255, 255, .16), transparent 50%, rgba(255, 255, 255, .3)), var(--sw);
-  box-shadow: var(--gem-rim), 0 6px 14px -5px rgba(0, 0, 0, .45);
+  background: var(--bead), var(--sw); box-shadow: var(--gem-rim), var(--lift);
 }
 .swatch:active .bead { transform: scale(.88); }
 .bead .i { width: 19px; height: 19px; filter: drop-shadow(0 0 2px rgba(0, 0, 0, .75)); }
@@ -756,6 +845,7 @@ html.sheeting .pl-art { transform-origin: 0 0; }      /* 미니 플레이어의 
   .topbar .brand.m img { width: 28px; height: 28px; }
   .scroller { --px: 16px; padding: calc(var(--top-h) + var(--sat)) calc(var(--px) + var(--sar)) 0 calc(var(--px) + var(--sal)); scrollbar-width: none; }
   .tailpad { height: calc(var(--nav-h) + var(--mini-h) + 46px + var(--sab)); }
+  .main::after { height: calc(var(--nav-h) + var(--mini-h) + 54px + var(--sab)); background: linear-gradient(transparent, var(--base) 62%); }
   /* 큰 제목: 엄지가 닿기 쉽게 내용이 조금 아래에서 시작하고, 굴리면 위 막대의 작은 제목으로 */
   .vtitle { display: block; margin: 30px 8px 24px; font-size: 34px; line-height: 1.15; font-weight: 800; letter-spacing: -.9px; }
   .gchips { margin: 0 calc(var(--px) * -1) 4px; padding: 4px var(--px) 10px; }
@@ -785,7 +875,7 @@ html.sheeting .pl-art { transform-origin: 0 0; }      /* 미니 플레이어의 
     bottom: calc(10px + var(--sab)); height: var(--nav-h); border-radius: 31px; padding: 0 6px;
   }
   .bnav .ind { position: absolute; left: 6px; top: 6px; bottom: 6px; width: calc((100% - 12px) / 4); transform: translateX(calc(var(--i, 0) * 100%)); transition: opacity .2s; }      /* 옮겨 가는 모습은 app.js navInd (물방울) */
-  .bnav .ind::after { content: ''; position: absolute; inset: 0 2px; border-radius: 25px; background: var(--pill); box-shadow: var(--gl-rim), 0 6px 16px -6px rgba(0, 0, 0, .4); }
+  .bnav .ind::after { content: ''; position: absolute; inset: 0 2px; border-radius: 25px; background: var(--pill); box-shadow: var(--gl-rim), var(--lift); }
   .bnav button { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; margin: 6px 2px; border-radius: 26px; color: var(--muted); font-size: 11px; font-weight: 700; transition: color .2s; }
   .bnav button .i { width: 23px; height: 23px; }
   .bnav button .i { transition: transform .34s var(--ease-spring); }
@@ -981,7 +1071,6 @@ html.sheeting .pl-art { transform-origin: 0 0; }      /* 미니 플레이어의 
   .player:not([data-tab=""]) :is(.pl-meta, .pl-seek) { display: none; }
   .player .lyhead { display: none; }
   .pl-panel { grid-area: panel; }
-  .player[data-tab=""] .pl-viz { display: none; }
 }
 /* ---------- 반쯤 접어 세움: 위쪽 화면 = 그림 · 가사, 아래쪽 화면 = 단추 ---------- */
 html[data-fold="h"] .player .pl-main {

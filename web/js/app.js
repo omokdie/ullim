@@ -12,7 +12,7 @@ import { lens, setGlass, glassWhy, watchPower, isSaving, onSaving } from './glas
 import { EASE, animate, drip, moving, onPace, reduced, springRun } from './motion.js';
 import { parse, vivid, paletteFor, tone, mixHue, inkOn, inkFor, ramp, chroma } from './color.js';
 import { waveBar } from './wave.js';
-import { flow } from './flow.js';
+import { flow, songClock } from './flow.js';
 import { thumb, peek, setSource as setThumbSource, setTagSink, forgetPending, fallbackStyle, bigArt, peekBig, setIdleHook } from './thumbs.js';
 import { autoSync, saveAnchors, applyAnchors } from './autosync.js';
 import { guessQuery, findOnline, searchList, fromRecord, cacheGet, cachePut, cacheDrop, toLyrics, decodeText, loadOverrides, communityFor, getById, sendFeedback, flushFeedback, REPO, LookupError, cacheShrink } from './lyrics.js';
@@ -236,7 +236,7 @@ const subLine = t => [t.artist, t.album].filter(Boolean).join(' · ') || '알 �
 /* 출력 버퍼: 안드로이드 WebView 의 'playback' 은 약 21ms(1024 샘플)뿐이라, 백그라운드에서 다른 앱이 화면을 바꾸며 CPU 를 잠깐 다 쓰면
    소리를 제때 채우지 못해 뚝뚝 끊긴다(언더런). 휴대폰은 0.15초로 — 음악 앱에는 0.15초 늦게 나오는 것이 문제 되지 않는다(보통 0.1~0.5초).
    맞바꾸는 것: 크롬은 숫자로 준 버퍼를 '저지연' 출력 경로(AAudio LOW_LATENCY)로 열어서 'playback'(절전 경로)보다 배터리를 조금 더 쓴다
-   → 설정 › 고음질 출력 › '다른 앱을 쓸 때 끊김 방지'(S.steady)로 끌 수 있게. (시험: 주소에 ?latency=0.05 처럼 바꿔 볼 수 있음) */
+   → 설정 › 소리 출력 › '다른 앱을 쓸 때 끊김 방지'(S.steady)로 끌 수 있게. (시험: 주소에 ?latency=0.05 처럼 바꿔 볼 수 있음) */
 const LATENCY = (() => {
   const q = new URLSearchParams(location.search).get('latency');
   if (q) return isFinite(+q) && +q > 0 ? +q : q;
@@ -274,7 +274,7 @@ const selfPause = () => { P.selfPause = performance.now(); };
      화면에 보일 때와 다른 앱을 쓰는 동안(화면이 가려짐)을 나눠 센다.
    · 바깥 멈춤: 앱이 멈추지 않았는데 재생이 멈춘 횟수 (다른 앱이 소리를 내며 오디오 포커스를 가져감 등)
    · 엔진 멈춤: 재생 중인데 오디오 엔진(AudioContext)이 멈춘 횟수 → 곧바로 다시 깨운다
-   설정 › 고음질 출력에 보인다 — 끊긴다는 문의가 오면 이 숫자로 원인을 가를 수 있다 (앱을 연 뒤부터 셈) */
+   설정 › 소리 출력에 보인다 — 끊긴다는 문의가 오면 이 숫자로 원인을 가를 수 있다 (앱을 연 뒤부터 셈) */
 const STAB = { fg: 0, bg: 0, ms: 0, ext: 0, extBg: 0, wait: 0, ctx: 0, intr: 0, last: null, hidden: document.hidden, at: 0 };
 function sampleStab() {
   const s = engine.ctx.playbackStats;
@@ -325,6 +325,7 @@ engine.decks.forEach(deck => {
     if (deck.pendingSeek > 0) { try { a.currentTime = deck.pendingSeek; } catch (e) { /* noop */ } }
     deck.pendingSeek = 0;
   });
+  a.addEventListener('seeking', () => { if (deck === engine.deck) CLOCK.jump(); });
   a.addEventListener('seeked', () => { if (deck === engine.deck) seekShown(); });        // '이전 곡'으로 처음부터 · 이어 듣기로 중간부터도
   a.addEventListener('durationchange', () => {
     if (deck !== engine.deck || !deck.track || !isFinite(a.duration)) return;
@@ -560,7 +561,7 @@ function onTime() {
   if (now - STAB.at > 2000) {                                             // 끊김 수 — 설정 화면이 열려 있으면 바뀔 때만 다시 그림
     STAB.at = now; sampleStab();
     const sig = [STAB.fg, STAB.bg, STAB.ext, STAB.wait, STAB.ctx, STAB.intr].join();
-    if (sig !== STAB.sig) { STAB.sig = sig; if (NAV.view === 'set' && uiOn()) renderOutput(); }
+    if (sig !== STAB.sig) { STAB.sig = sig; if (setOpen('out') && uiOn()) renderOutput(); }
   }
   if (now - P.lastSave > 15000) { P.lastSave = now; S.lastPos = a.currentTime; saveSettings(); }
   // 알림 · 잠금 화면의 위치는 시스템이 재생 속도로 알아서 흘려보냄 → 재생 · 멈춤 · 이동 · 곡 바뀜 때만 알리고, 어긋남 보정은 가끔만
@@ -598,7 +599,7 @@ function setSleep(min, { quiet = false } = {}) {
 function addSleep(min) { setSleep(P.sleepAt ? Math.max(1, Math.round((P.sleepAt - Date.now()) / 60000)) + min : min); }
 function sleepChanged() {
   updateSleepBadge();
-  if (NAV.view === 'set') renderSettings(); else SETV.dirty = true;
+  renderSettings();
   if (platform.sleep) platform.sleep(P.sleepEnd ? { end: true } : P.sleepAt ? { at: P.sleepAt, min: P.sleepMin } : null);      // 안드로이드: 남은 시간을 잠금 화면 · 상태 표시줄에
 }
 function sleepTick() {
@@ -1059,7 +1060,7 @@ function renderTransport() {
   renderOutBtn(); renderSpeed();
   document.querySelectorAll('[data-ptab]').forEach(b => b.addEventListener('click', () => setPlayerTab(PL.tab === b.dataset.ptab && narrow() ? null : b.dataset.ptab)));
   document.querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', () => {
-    const from = TABS.indexOf(NAV.view === 'list' ? 'home' : NAV.view), to = TABS.indexOf(b.dataset.go);
+    const from = TABS.indexOf(NAV.view === 'list' ? 'home' : NAV.view === 'sub' ? 'set' : NAV.view), to = TABS.indexOf(b.dataset.go);
     if (narrow() && NAV.view === b.dataset.go) { scroller.scrollTo({ top: 0, behavior: 'smooth' }); return; }     // 지금 화면을 한 번 더 누르면 맨 위로
     haptic('tick');
     go(b.dataset.go, { motion: narrow() && from >= 0 && to >= 0 && from !== to ? Math.sign(to - from) : null });   // 아래 메뉴로 옮길 때도 밀기와 같은 방향으로
@@ -1174,21 +1175,24 @@ function setAmbient(color, pal = null) {
 }
 
 /* ======================= 화면 이동 =======================
-   홈 · 음장 · EQ · 가사(PC) · 설정 = 메뉴로 가는 화면, list = 홈 등에서 들어가는 플레이리스트 화면 */
-const VIEWS = { home: 'viewHome', list: 'viewList', fx: 'viewFx', eq: 'viewEq', lyr: 'viewLyr', set: 'viewSet' };
+   홈 · 음장 · EQ · 가사(PC) · 설정 = 메뉴로 가는 화면, 그 안으로 들어가는 화면: list = 플레이리스트 · sub = 설정의 한 묶음(폰) */
+const VIEWS = { home: 'viewHome', list: 'viewList', fx: 'viewFx', eq: 'viewEq', lyr: 'viewLyr', set: 'viewSet', sub: 'viewSub' };
+const inner = v => v === 'list' || v === 'sub';
 const TITLES = { home: '홈', fx: '음장 효과', eq: '이퀄라이저', lyr: '가사', set: '설정' };
-const NAV = { view: 'home', stack: [], scroll: {}, lastRoot: 'home' };
+const NAV = { view: 'home', stack: [], scroll: {} };
 const scrollKey = v => (v === 'list' ? 'list:' + shown.id : v);
 /** motion: 화면이 바뀌는 모습 — 1 · -1 = 옆으로 (아래 메뉴 · 밀기), 'in' = 안으로 들어감, 'out' = 되돌아감, false = 바로. 안 주면 알아서 */
 function go(viewName, { pl = null, push = true, motion = null, at = 0 } = {}) {
   let v = VIEWS[viewName] ? viewName : 'home';
   if (v === 'lyr' && narrow()) { openPlayer('lyr'); return; }          // 휴대폰: 가사는 재생 화면에서
+  if (v === 'sub' && split()) v = 'set';                               // 넓은 화면: 묶음은 목록 옆에 함께 보임
   if (openMenuClose) openMenuClose();
   if (PL.open) { closePlayer(); motion = false; }                      // 재생 화면이 내려가는 동안 뒤 화면까지 움직이지 않음
   const from = NAV.view, leave = from !== v && motion !== false ? leaving(from) : null;
   NAV.scroll[scrollKey(from)] = scroller.scrollTop;
-  if (v === 'list') { if (push && from !== 'list') NAV.stack.push(from); }
-  else { NAV.stack = []; NAV.lastRoot = v; }
+  if (!inner(v)) NAV.stack = [];
+  else if (push && from !== v) NAV.stack.push(from);
+  if (v === 'sub' && push) NAV.scroll.sub = 0;                         // 묶음은 늘 맨 위부터
   if (pl) setShown(pl);
   if (EDIT.on && v !== 'list') exitEdit(false);
   if (v !== 'list' && !$('searchBox').hidden) { query = ''; $('searchInput').value = ''; $('searchBox').hidden = true; }
@@ -1196,7 +1200,7 @@ function go(viewName, { pl = null, push = true, motion = null, at = 0 } = {}) {
   const page = $(VIEWS[v]), back = page.classList.contains('leaving') ? halt(page) : null;      // 나가는 도중에 다시 불려 온 화면
   settle(page);
   for (const [k, id] of Object.entries(VIEWS)) $(id).hidden = k !== v;
-  const navOn = v === 'list' ? (narrow() ? 'home' : '') : v;
+  const navOn = v === 'list' ? (narrow() ? 'home' : '') : v === 'sub' ? 'set' : v;
   document.querySelectorAll('[data-go]').forEach(b => { b.classList.toggle('on', b.dataset.go === navOn); b.setAttribute('aria-current', b.dataset.go === navOn ? 'page' : 'false'); });
   navInd();
   renderTopbar();
@@ -1204,13 +1208,13 @@ function go(viewName, { pl = null, push = true, motion = null, at = 0 } = {}) {
   else if (v === 'list') refreshView();
   else if (v === 'fx') needFx();
   else if (v === 'eq') { needEq(); requestAnimationFrame(drawCurve); }
-  else if (v === 'set') { if (SETV.dirty) renderSettings(); else renderOutput(); }
+  else if (v === 'set' || v === 'sub') { if (v === 'set' && !split()) SETV.picked = false; renderSettings(); }
   hostLyrics();
   markSide();
   scroller.scrollTop = NAV.scroll[scrollKey(v)] || 0;
   if (v === 'list') { measureList(); renderRows(); }
   onScroll();
-  if (leave) enterView(v, motion != null ? motion : v === 'list' ? 'in' : from === 'list' && !push ? 'out' : 0, { ...leave, back }, at);
+  if (leave) enterView(v, motion != null ? motion : inner(v) ? 'in' : (from === 'list' && !push) || from === 'sub' && v === 'set' ? 'out' : 0, { ...leave, back }, at);
   backState();
 }
 /** 아래 메뉴 · 왼쪽 메뉴에서 고른 곳을 알리는 유리알이 물방울처럼 늘어나며 그 자리로 흘러감 */
@@ -1286,6 +1290,7 @@ const TABS = ['home', 'fx', 'eq', 'set'];
   };
   const targetOf = dir => {          // dir: +1 = 다음 화면 (왼쪽으로 밀기), -1 = 이전 화면
     if (NAV.view === 'list') return dir < 0 ? 'back' : 'fx';
+    if (NAV.view === 'sub') return dir < 0 ? 'back' : null;
     const i = TABS.indexOf(NAV.view);
     return i < 0 ? null : TABS[i + dir] || null;
   };
@@ -1340,6 +1345,7 @@ const TABS = ['home', 'fx', 'eq', 'set'];
 })();
 function back(opt = {}) {
   if (NAV.stack.length) { go(NAV.stack.pop(), { push: false, ...opt }); return true; }
+  if (NAV.view === 'sub') { go('set', opt); return true; }
   if (NAV.view !== 'home') { go('home', { motion: -1, ...opt }); return true; }
   return false;
 }
@@ -1352,9 +1358,9 @@ function backState() {
 }
 function renderTopbar() {
   const v = NAV.view;
-  $('btnBack').hidden = v !== 'list';
+  $('btnBack').hidden = !inner(v);
   $('brandM').hidden = v !== 'home';
-  $('tbTitle').textContent = v === 'list' ? shown.name : v === 'home' ? '' : TITLES[v];
+  $('tbTitle').textContent = v === 'list' ? shown.name : v === 'sub' ? SET_BY[SETV.page].name : v === 'home' ? '' : TITLES[v];
   $('tbActs').hidden = $('btnAdd').hidden = $('btnFind').hidden = !(v === 'home' || v === 'list');
 }
 let heroBottom = 0;
@@ -1362,7 +1368,7 @@ const mainEl = $('main'), topbarEl = $('topbar');
 function onScroll() {
   const y = scroller.scrollTop, v = NAV.view;
   mainEl.classList.toggle('scrolled', y > 6);
-  topbarEl.classList.toggle('titled', v === 'list' ? y > heroBottom - 70 : v !== 'home' && (!narrow() || y > 40));      // 폰: 큰 제목이 지나가면 위 막대에 작은 제목
+  topbarEl.classList.toggle('titled', v === 'list' ? y > heroBottom - 70 : v === 'sub' || v !== 'home' && (!narrow() || y > 40));      // 폰: 큰 제목이 지나가면 위 막대에 작은 제목
 }
 scroller.addEventListener('scroll', () => { moving(); onScroll(); if (NAV.view === 'list') scheduleRows(false); }, { passive: true });
 
@@ -3064,80 +3070,155 @@ function renderEq() {
 }
 new ResizeObserver(() => { if (NAV.view === 'eq') drawCurve(); }).observe($('paneEq'));
 
-/* ======================= 화면: 설정 ======================= */
-/** 설정 한 묶음: 제목 + 유리판 하나 */
-const sgroup = (title, ...rows) => el('div', { class: 'sgroup' }, el('h3', {}, title), el('div', { class: 'gc' }, ...rows));
+/* ======================= 화면: 설정 =======================
+   갤럭시 설정처럼 첫 화면에는 묶음만 보이고(그림 · 이름 · 지금 어떻게 되어 있는지 한 줄), 누르면 그 묶음의 설정이 열린다.
+   폰: 목록(set) → 묶음(sub) 으로 들어감. 넓은 화면(PC · 펼친 폴드 · 태블릿): 왼쪽 목록 · 오른쪽 내용의 두 쪽 */
+/** 설정 한 판: 제목(없어도 됨) + 유리판 하나 */
+const sgroup = (title, ...rows) => el('div', { class: 'sgroup' }, title ? el('h3', {}, title) : null, el('div', { class: 'gc' }, ...rows));
 function srow(title, hint, ...ctl) { return el('div', { class: 'srow' }, el('div', { class: 'tt' }, title, hint ? el('small', {}, hint) : null), ...ctl); }
-const SETV = { dirty: true };                              // 설정 화면을 다시 만들어야 하는지 (볼 때 한 번에)
-const haveSettings = () => NAV.view === 'set' && !!$('outGroup');
+const SPLIT_MQ = matchMedia('(min-width: 640px) and (min-height: 481px)');      // css/app.css 의 두 쪽 배치와 같은 조건
+const split = () => SPLIT_MQ.matches;
+/** page: 열려 있는(마지막에 연) 묶음 · picked: 사용자가 골라서 연 것인지 · sys: 이 기기에서 되는 것들 · still: 스스로 고친 값이라 다시 만들지 않아도 될 때 */
+const SETV = { page: 'play', picked: false, sys: {}, still: false };
+const onOff = v => (v ? '켬' : '끔');
+/** 묶음들: 가까운 것끼리 한 판에. sum = 목록에 보이는 한 줄(지금 값), lit = 그 줄을 강조할 때, has = 이 기기에 있는 묶음인지, c = 그림의 색 */
+const SETS = [[
+  { id: 'play', ic: 'play', c: ['#2f62ff', '#1583e0'], name: '재생', body: pagePlay,
+    sum: () => `볼륨 ${Math.round(S.volume * 100)}% · 크로스페이드 ${S.crossfade ? S.crossfade + '초' : '끔'} · 이어 듣기 ${onOff(S.resume)}` },
+  { id: 'sleep', ic: 'moon', c: ['#4f56e8', '#8a5cf6'], name: '수면 타이머', body: pageSleep, lit: () => !!(P.sleepEnd || P.sleepAt), sum: () => sleepLine() || '꺼짐 · 정한 시간이 지나면 서서히 멈춰요' },
+  { id: 'out', ic: 'headphones', c: ['#0b8f86', '#1d9e63'], name: '소리 출력', body: pageOut, sum: () => `${outName()} · 고음질 출력(DAC)` },
+], [
+  { id: 'look', ic: 'palette', c: ['#ee6a2c', '#ea4b80'], get name() { return SETV.sys.haptic ? '화면 · 진동' : '화면'; }, body: pageLook,
+    sum: () => `테마 ${THEMES[S.theme]} · 강조 색 ${accentName()} · 유리 ${GLASSES[S.glass]}` },
+  { id: 'lyr', ic: 'lyrics', c: ['#e2438a', '#9a4fe8'], name: '가사', body: pageLyr,
+    sum: () => `자동으로 찾기 ${onOff(S.lyrAuto)} · ${platform.network ? `모바일 데이터 ${onOff(S.lyrOnData)}` : `자동으로 맞추기 ${onOff(S.lyrSync)}`}${SETV.sys.pip ? ' · 띄우기' : ''}` },
+  { id: 'noti', ic: 'bell', c: ['#e5484d', '#e0702a'], name: '알림 · 위젯', body: pageNoti, has: Y => Y.card || Y.widgets || Y.tiles, sum: Y => [Y.card && '알림창 재생 버튼', Y.widgets && '위젯', Y.tiles && '빠른 설정 버튼'].filter(Boolean).join(' · ') },
+], [
+  { id: 'upd', ic: 'import', c: ['#128a4c', '#4d9425'], name: '업데이트', body: pageUpd, has: () => !!platform.update, lit: () => updNew(), sum: () => (updNew() ? updateHint().split(' — ')[0] : `지금 버전 ${VERSION} · 자동 업데이트 ${onOff(S.autoUpdate)}`) },
+  { id: 'reset', ic: 'reset', c: ['#66708a', '#7c8599'], name: '초기화', body: pageReset, sum: () => '음장 효과 · 이퀄라이저 · 모든 설정' },
+  { id: 'about', ic: 'info', c: ['#4a6fa5', '#5b7fb8'], name: '앱 정보', body: pageAbout, sum: () => `울림 ${VERSION} · 오픈소스 라이선스` },
+]];
+const SET_BY = Object.fromEntries(SETS.flat().map(s => [s.id, s]));
+/** 묶음의 내용이 지금 보이는지 (id 를 주면 그 묶음인지까지) */
+const setOpen = id => (NAV.view === 'sub' || (NAV.view === 'set' && split())) && (!id || SETV.page === id);
+/** 설정의 한 묶음 열기 */
+function openSet(id) {
+  const same = SETV.page === id;
+  SETV.page = SET_BY[id] ? id : 'play'; SETV.picked = true;
+  if (!split() || NAV.view !== 'set') { go('sub'); return; }
+  if (same) return;
+  renderSettings(); scroller.scrollTop = 0;
+  if (!reduced() && uiOn()) animate($('setPage'), [{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: 220, easing: EASE.out });
+}
+/** 보이는 것만 지금 값으로 다시 (안 보이는 화면은 들어갈 때 새로 만듦) */
 function renderSettings() {
-  SETV.dirty = false;
-  const pane = $('paneSet');
-  const cfOut = el('output', {}, S.crossfade ? S.crossfade + '초' : '끔');
-  const volOut = el('output', {}, Math.round(S.volume * 100) + '%');
+  if (SETV.still || (NAV.view !== 'set' && NAV.view !== 'sub')) return;
+  SETV.sys = (platform.sys && platform.sys()) || {};
+  if (NAV.view === 'set') renderSetList();
+  if (setOpen()) renderSetPage();
+}
+function renderSetList() {
+  const box = $('paneSet'), Y = SETV.sys, had = box.contains(document.activeElement) && document.activeElement.dataset.set;
+  box.replaceChildren(...SETS.map(g => g.filter(s => !s.has || s.has(Y))).filter(g => g.length).map(g => el('div', { class: 'gc setcard' }, ...g.map(s =>
+    el('button', { class: 'setrow', 'data-set': s.id, onclick: () => openSet(s.id) },
+      el('i', { class: 'setic', style: `--c:linear-gradient(140deg, ${s.c.join(', ')})` }, icon(s.ic)),
+      el('span', { class: 'tt' }, el('b', {}, s.name), el('small')), icon('chev', 'go'))))));
+  setSums();
+  if (had) { const b = box.querySelector(`[data-set="${had}"]`); if (b) b.focus({ preventScroll: true }); }
+}
+/** 목록의 줄은 그대로 두고, 한 줄 설명과 고른 자리만 지금 값으로 */
+function setSums() {
+  for (const b of $('paneSet').querySelectorAll('[data-set]')) {
+    const s = SET_BY[b.dataset.set], on = split() && s.id === SETV.page, t = b.querySelector('small');
+    t.textContent = s.sum(SETV.sys); t.classList.toggle('lit', !!(s.lit && s.lit()));
+    b.classList.toggle('on', on); b.setAttribute('aria-current', on ? 'page' : 'false');
+  }
+}
+function renderSetPage() {
+  const s = SET_BY[SETV.page], page = $('setPage'), host = split() ? $('setCols') : $('viewSub');
+  if (page.parentElement !== host) host.append(page);
+  $('setName').textContent = s.name;
+  $('paneSub').replaceChildren(...s.body(SETV.sys).filter(Boolean));
+}
+// 두 쪽 화면: 오른쪽에서 무엇이든 바꾸면 왼쪽 목록의 한 줄 설명도 따라 바뀜
+for (const ev of ['click', 'input', 'change']) $('setPage').addEventListener(ev, () => { if (NAV.view === 'set') setTimeout(setSums, 0); });
+/** 폴드를 펴고 접거나 창 크기를 바꾸면: 들어와 있던 묶음 ↔ 두 쪽 */
+SPLIT_MQ.addEventListener('change', () => {
+  if (split() && NAV.view === 'sub') go('set', { motion: false });
+  else if (!split() && NAV.view === 'set' && SETV.picked) go('sub', { motion: false });
+  else renderSettings();
+});
+
+/* ---------- 재생 ---------- */
+function pagePlay(Y) {
+  const cfOut = el('output', {}, S.crossfade ? S.crossfade + '초' : '끔'), volOut = el('output', {}, Math.round(S.volume * 100) + '%');
   const setVol = rangeEl({ min: 0, max: 100, step: 1, value: Math.round(S.volume * 100), label: '볼륨', onInput: v => { S.volume = v / 100; S.muted = false; engine.setVolume(S.volume, false); saveSettings(); renderVolume(); } });
   setVol.id = 'setVol';
-  const sleepVal = P.sleepEnd ? 'end' : P.sleepAt ? P.sleepMin : 0;
-  pane.replaceChildren(
-    sgroup('재생',
+  return [
+    sgroup('',
       srow('볼륨', '앱 안에서의 음량', setVol, volOut),
-      srow('크로스페이드', '곡이 바뀔 때 앞뒤 곡을 겹쳐서 자연스럽게', rangeEl({ min: 0, max: 12, step: 1, value: S.crossfade, label: '크로스페이드', onInput: v => { S.crossfade = v; cfOut.textContent = v ? v + '초' : '끔'; saveSettings(); } }), cfOut),
-      srow('수면 타이머', P.sleepEnd ? '지금 곡이 끝나면 멈춰요' : P.sleepAt ? `${new Date(P.sleepAt).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })}에 멈춰요` : '정해진 시간 뒤에 서서히 멈춤',
-        segmented([[0, '끔'], [15, '15분'], [30, '30분'], [60, '1시간'], [90, '1시간 30분'], ['end', '이 곡까지']], sleepVal, v => setSleep(v))),
-      srow('이어 듣기', '다시 열면 마지막 곡의 그 위치부터', switchEl(S.resume, v => { S.resume = v; saveSettings(); }, '이어 듣기'))),
-    sysGroup(),
-    outputGroup(),
-    sgroup('가사',
-      srow('인터넷에서 가사 자동으로 찾기', '곡이 바뀌면 제목 · 가수 · 앨범 · 길이로 LRCLIB(lrclib.net)와 다른 사용자들이 고른 가사 목록에서 찾아요 · 앱을 보고 있지 않을 때(백그라운드 재생)는 찾지 않아요', switchEl(S.lyrAuto, v => { S.lyrAuto = v; saveSettings(); }, '가사 자동으로 찾기')),
-      platform.network ? srow('모바일 데이터에서 가사 불러오기', '끄면 모바일 데이터로 연결돼 있을 때는 가사를 자동으로 찾지 않아요 (와이파이에 연결되면 찾아요 · 가사 화면의 [지금 찾기]는 언제든 돼요)',
-        switchEl(S.lyrOnData, v => { S.lyrOnData = v; saveSettings(); const t = list[P.index]; if (v && t && LY.state === 'data') loadLyrics(t); }, '모바일 데이터에서 가사 불러오기')) : '',
-      srow('싱크 없는 가사 자동으로 맞추기', '시간 정보가 없는 가사는 노래를 한 번 분석해 줄마다 시간을 맞춰 따라 넘어가게 해요 (곡마다 한 번, 결과는 이 기기에만 저장)',
-        switchEl(S.lyrSync, v => { S.lyrSync = v; saveSettings(); const t = list[P.index]; if (t && LY.key === t.key) loadLyrics(t); }, '싱크 없는 가사 자동으로 맞추기')),
-      srow('내가 고른 가사를 다른 사용자와 나누기', '직접 고르거나 틀렸다고 한 가사를 자동으로 알려, 여러 사람이 고른 가사가 모두의 앱에 나와요. 곡 제목 · 가수 · 길이와 가사 번호만 익명으로 보내요.', switchEl(S.lyrShare, v => { S.lyrShare = v; saveSettings(); if (v) flushFeedback().catch(() => {}); }, '고른 가사 나누기'))),
-    platform.update ? sgroup('업데이트',
-      srow('자동 업데이트', platform.name === 'android' ? '새 버전이 나오면 알려 줘요 — [받기]를 누르면 브라우저에서 받아 설치해요' : '새 버전을 알아서 받아 두었다가 앱을 닫을 때 설치해요',
-        switchEl(S.autoUpdate, v => { S.autoUpdate = v; saveSettings(); if (v) checkUpdate(); else discardUpdate(); }, '자동 업데이트')),
-      srow(`지금 버전 ${VERSION}`, updateHint(), el('button', { class: 'btn', id: 'updCheckBtn', onclick: () => checkUpdate({ manual: true }) }, '업데이트 확인'))) : '',
-    sgroup('화면',
-      srow('테마', null, segmented([['system', '시스템'], ['dark', '어둡게'], ['light', '밝게']], S.theme, v => { S.theme = v; saveSettings(); applyTheme(); })),
+      srow('크로스페이드', '곡이 바뀔 때 앞뒤 곡을 겹쳐서 자연스럽게', rangeEl({ min: 0, max: 12, step: 1, value: S.crossfade, label: '크로스페이드', onInput: v => { S.crossfade = v; cfOut.textContent = v ? v + '초' : '끔'; saveSettings(); } }), cfOut)),
+    sgroup('이어서 듣기',
+      srow('이어 듣기', '다시 열면 마지막 곡의 그 위치부터', switchEl(S.resume, v => { S.resume = v; saveSettings(); }, '이어 듣기')),
+      Y.handoff ? srow('다른 기기에서 이어 듣기', '같은 구글 계정의 태블릿이 가까이 있으면 듣던 곡 정보를 넘겨 그 기기의 울림에서 이어 들어요 (안드로이드 17 · 음악 파일은 그 기기에도 있어야 해요)',
+        switchEl(S.handoff !== false, v => { S.handoff = v; saveSettings(); platform.opt('handoff', v); }, '다른 기기에서 이어 듣기')) : null),
+  ];
+}
+/* ---------- 수면 타이머 ---------- */
+const sleepLine = () => (P.sleepEnd ? '지금 곡이 끝나면 멈춰요' : P.sleepAt ? `${new Date(P.sleepAt).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' })}에 멈춰요` : '');
+const sleepHint = () => sleepLine() || '고른 시간이 지나면 소리를 서서히 줄이며 멈춰요';
+function pageSleep(Y) {
+  const where = Y.promoted ? (Y.oneui ? '상태 표시줄 · 잠금 화면의 나우 바' : '상태 표시줄 · 잠금 화면') : '알림', shut = Y.live === 'blocked';
+  return [
+    sgroup('', srow('수면 타이머', el('span', { id: 'sleepHint' }, sleepHint()),
+      segmented([[0, '끔'], [15, '15분'], [30, '30분'], [60, '1시간'], [90, '1시간 30분'], ['end', '이 곡까지']], P.sleepEnd ? 'end' : P.sleepAt ? P.sleepMin : 0,
+        v => { SETV.still = true; setSleep(v); SETV.still = false; $('sleepHint').textContent = sleepHint(); }))),
+    Y.live ? sgroup('남은 시간', srow(Y.promoted ? '수면 타이머를 실시간 정보로' : '수면 타이머 알림', `남은 시간을 ${where}에 띄우고, 거기서 15분 더 · 끄기를 눌러요${shut ? ' · 지금은 시스템 설정에서 꺼져 있어요' : ''}`,
+      shut ? sysBtn('설정 열기', 'liveSettings') : null, switchEl(S.liveSleep !== false, v => { S.liveSleep = v; saveSettings(); platform.opt('liveSleep', v); }, '수면 타이머 알림'))) : null,
+  ];
+}
+/* ---------- 화면 · 진동 ---------- */
+const THEMES = { system: '시스템', dark: '어둡게', light: '밝게' }, GLASSES = { auto: '자동', light: '은은하게', rich: '진하게', off: '끔' };
+function pageLook(Y) {
+  return [
+    sgroup('',
+      srow('테마', null, segmented(Object.entries(THEMES), S.theme, v => { S.theme = v; saveSettings(); applyTheme(); })),
+      srow('강조 색', el('span', { id: 'accentHint' }, accentHint()), accentPicker())),
+    sgroup('효과',
       srow('유리 효과', el('span', { id: 'glassHint' }, glassHint()),
-        segmented([['auto', '자동'], ['rich', '풍부하게'], ['light', '가볍게'], ['off', '끄기']], S.glass, v => { S.glass = v; saveSettings(); setGlass(v, narrow()); $('glassHint').textContent = glassHint(); })),
-      srow('움직이는 그림', '스펙트럼 막대와 물결 진행 막대 · 끄면 배터리를 더 아껴요', switchEl(S.viz !== false, v => { S.viz = v; saveSettings(); if (!v) for (const x of VZ) { x.bars.fill(0); drawViz(x, true); } startViz(); }, '움직이는 그림')),
-      srow('강조 색', accentHint(), accentPicker())),
-    sgroup('초기화',
-      srow('음장 효과 · 이퀄라이저 초기화', '모든 효과를 끄고 기본값으로', el('button', { class: 'btn', onclick: resetSound }, '초기화')),
-      srow('모든 설정 초기화', '재생목록은 그대로 두고 설정만', el('button', { class: 'btn', onclick: resetAll }, '초기화'))),
-    sgroup('정보',
-      el('div', { class: 'srow about' }, el('div', {},
-        el('b', {}, `울림 ${VERSION}`), el('br'),
-        '음장 엔진은 브라우저 엔진(Chromium)에 들어 있는 네이티브 오디오 처리(컨볼루션 잔향 · HRTF 입체음향 · 다이내믹스 · 필터, 2~4배 오버샘플링)로 만들어 끊김이 없어요. 공개된 기법: bs2b 헤드폰 크로스피드(MIT), RBJ 오디오 EQ 필터 공식, MaxxBass 방식 가상 저음, 크리스탈라이저 등.', el('br'),
-        '키 조절은 Signalsmith Stretch(MIT), 코덱 엔진은 FFmpeg 7.1.1(LGPL 2.1 이상 — 고치지 않고 wasm 으로 빌드, 소스 · 빌드 방법은 GitHub 의 codec 폴더와 릴리스 페이지)으로 DSD · APE · WavPack · ALAC · AIFF · WMA 등을 풀어요.', el('br'),
-        el('button', { class: 'link', onclick: showLicenses }, '오픈소스 라이선스 보기'), el('br'),
-        '가사는 LRCLIB(lrclib.net) — 사용자들이 함께 만드는 무료 공개 가사 데이터베이스에서 가져오고, 음악 파일에 들어 있는 가사와 같은 이름의 .lrc 파일도 읽어요.', el('br'),
-        el('button', { class: 'link', onclick: () => openExternal(`https://github.com/${REPO}`) }, `github.com/${REPO}`), el('br'),
-        `${platform.name === 'android' ? 'Android System WebView' : platform.name === 'electron' ? 'Electron · Chromium' : '브라우저'} 위에서 Web Audio API로 동작해요.`))));
+        segmented([['auto', '자동'], ['light', '은은하게'], ['rich', '진하게'], ['off', '끄기']], S.glass, v => { S.glass = v; saveSettings(); setGlass(v); $('glassHint').textContent = glassHint(); })),
+      srow('움직이는 그림', narrow() ? '재생 화면의 물결 막대 · 끄면 배터리를 더 아껴요' : '왼쪽 메뉴의 스펙트럼 막대 · 끄면 배터리를 더 아껴요', switchEl(S.viz !== false, v => { S.viz = v; saveSettings(); if (!v) for (const x of VZ) { x.bars.fill(0); drawViz(x, true); } startViz(); }, '움직이는 그림'))),
+    Y.haptic ? sgroup('진동', srow('진동으로 알려 주기', '메뉴 · 스위치 · 곡 넘기기에 짧은 진동 (휴대폰의 터치 진동 설정을 따라요)', switchEl(S.haptic !== false, v => { S.haptic = v; saveSettings(); if (v) haptic('on'); }, '진동으로 알려 주기'))) : null,
+  ];
 }
 /** '자동' 인데 유리가 꺼져 있으면 그 까닭과 켜는 법을 */
 const glassHint = () => {
   const why = glassWhy();
-  if (!why) return '자동: 휴대폰은 가볍게, PC는 풍부하게 굴절 · 배터리 절약 모드이거나 배터리가 20% 이하면 꺼져요';
-  return `${why === 'saving' ? '배터리를 아끼느라' : platform.name === 'electron' ? 'Windows 설정의 [투명 효과]가 꺼져 있어' : '시스템 설정에서 투명 효과를 줄여 두어'} 지금은 꺼져 있어요 · 늘 켜 두려면 [풍부하게]나 [가볍게]를 골라 주세요`;
+  if (!why) return '재생 화면은 늘 진하게 · 자동은 은은하게 보이다가 배터리를 아낄 때(절약 모드 · 20% 이하) 꺼져요';
+  return `${why === 'saving' ? '배터리를 아끼느라' : platform.name === 'electron' ? 'Windows 설정의 [투명 효과]가 꺼져 있어' : '시스템 설정에서 투명 효과를 줄여 두어'} 지금은 꺼져 있어요 · 늘 켜 두려면 [은은하게]나 [진하게]를 골라 주세요`;
 };
-/* ---------- 강조 색 고르기 ---------- */
+/* 강조 색 고르기 */
+const accentName = () => ({ system: '시스템', album: '앨범', custom: '직접' }[S.accent] || (ACCENTS[S.accent] || ACCENTS.blue).name);
 const accentHint = () => ({ system: platform.name === 'android' ? '배경화면에서 뽑은 시스템 색을 따라가요' : 'Windows 의 강조 색을 따라가요', album: '지금 듣는 곡의 앨범 색으로 바뀌어요', custom: '직접 고른 색을 양옆으로 이어 그라데이션으로 만들었어요' }[S.accent] || `${(ACCENTS[S.accent] || ACCENTS.blue).mix} 그라데이션이에요`);
+const customFill = () => (S.accentColor ? gradOf(ramp(S.accentColor)) : `conic-gradient(from 90deg, ${['sunset', 'green', 'blue', 'violet', 'pink'].map(k => ACCENTS[k].c[1]).join(', ')}, ${ACCENTS.sunset.c[1]})`);
 function setAccent(id, color) {
   S.accent = id; if (color) S.accentColor = color;
-  saveSettings(); applyTheme(); renderSettings();
+  saveSettings(); applyTheme();
+  const box = $('swatches');
+  if (!box) return;
+  for (const b of box.children) b.setAttribute('aria-pressed', String(b.dataset.ac === id));
+  box.querySelector('[data-ac=custom] .bead').style.setProperty('--sw', customFill());
+  $('accentHint').textContent = accentHint(); setSums();
 }
 const gradOf = c => `linear-gradient(125deg, ${c.join(', ')})`;
 function accentPicker() {
-  const sw = (id, name, title, fill, ic = null) => el('button', { class: 'swatch', 'aria-pressed': String(S.accent === id), 'aria-label': title, title, onclick: () => (id === 'custom' ? pickColor() : setAccent(id)) },
+  const sw = (id, name, title, fill, ic = null) => el('button', { class: 'swatch', 'data-ac': id, 'aria-pressed': String(S.accent === id), 'aria-label': title, title, onclick: () => (id === 'custom' ? pickColor() : setAccent(id)) },
     el('i', { class: 'bead', style: `--sw:${fill}` }, ic ? icon(ic) : null), el('small', {}, name));
-  return el('div', { class: 'swatches' },
+  return el('div', { class: 'swatches', id: 'swatches' },
     ...Object.entries(ACCENTS).map(([id, a]) => sw(id, a.name, `${a.name} (${a.mix})`, gradOf(a.c))),
     SYS.color ? sw('system', '시스템', '시스템 색', gradOf(ramp(SYS.color)), platform.name === 'android' ? 'phone' : 'pc') : null,
     sw('album', '앨범', '앨범 색', gradOf(ramp(P.color || '#8892a0')), 'note'),
-    sw('custom', '직접', '직접 고르기', S.accentColor ? gradOf(ramp(S.accentColor)) : `conic-gradient(from 90deg, ${['sunset', 'green', 'blue', 'violet', 'pink'].map(k => ACCENTS[k].c[1]).join(', ')}, ${ACCENTS.sunset.c[1]})`, 'pipette'));
+    sw('custom', '직접', '직접 고르기', customFill(), 'pipette'));
 }
 /** 화면의 아무 곳에서나 색 뽑기: 안드로이드 17 의 시스템 스포이트 · PC 의 EyeDropper, 없으면 보통 색 고르기 창 */
 async function pickColor() {
@@ -3151,37 +3232,67 @@ async function pickColor() {
   inp.oncancel = () => inp.remove();
   inp.click();
 }
-/* ---------- 이 기기의 기능 (안드로이드 · One UI): 이 버전에서 되는 것만 보임 ---------- */
-function sysGroup() {
-  const Y = platform.sys && platform.sys();
-  if (!Y) return '';
-  const rows = [], btn = (label, fn) => el('button', { class: 'btn', onclick: fn }, label);
-  const act = (what, arg) => { if (!platform.sysAct(what, arg)) toast('이 기기에서는 열 수 없어요'); };
-  if (Y.live) {
-    const where = Y.promoted ? (Y.oneui ? '상태 표시줄 · 잠금 화면의 나우 바' : '상태 표시줄 · 잠금 화면') : '알림';
-    rows.push(srow(Y.promoted ? '수면 타이머를 실시간 정보로' : '수면 타이머 알림', `남은 시간을 ${where}에 띄우고, 거기서 15분 더 · 끄기를 눌러요${Y.live === 'blocked' ? ' · 지금은 시스템 설정에서 꺼져 있어요' : ''}`,
-      Y.live === 'blocked' ? btn('설정 열기', () => act('liveSettings')) : null, switchEl(S.liveSleep !== false, v => { S.liveSleep = v; saveSettings(); platform.opt('liveSleep', v); }, '수면 타이머 알림')));
-  }
-  if (Y.card) {
-    const own = S.ownCard !== false, off = own && Y.card === 'blocked';
-    rows.push(srow('알림창 재생 버튼', !own ? '안드로이드가 그리는 플레이어예요 · 시간 막대가 있는 대신 재생 버튼 그림은 시스템이 정해서 바꿀 수 없어요'
-      : off ? '울림의 알림이 꺼져 있어 지금은 시스템 플레이어로 나와요 · 알림을 켜면 울림 모양으로 바뀌어요' : '울림 아이콘과 앨범 색으로 그린 알림이에요 · 화면이 잠긴 동안에는 시스템 플레이어로 나와요',
-    off ? btn('설정 열기', () => act('liveSettings')) : null,
-    segmented([['own', '울림 모양'], ['system', '시스템 플레이어']], own ? 'own' : 'system', v => { S.ownCard = v === 'own'; saveSettings(); platform.opt('ownCard', S.ownCard); setTimeout(renderSettings, 480); })));
-  }
-  if (Y.pip) rows.push(srow('다른 앱으로 갈 때 가사 띄우기', '재생 화면을 보다가 홈으로 나가면 가사가 작은 창으로 떠 있어요 · 재생 화면의 단추로도 띄울 수 있어요', switchEl(!!S.pipAuto, v => { S.pipAuto = v; saveSettings(); pushPip(); }, '다른 앱으로 갈 때 가사 띄우기')));
-  if (Y.widgets) rows.push(srow('홈 화면 위젯', '재생 · 음장 프리셋을 홈 화면에서 바로 · 크기를 바꾸면 배치도 바뀌어요', btn('추가', () => act('pinWidget'))));
-  if (Y.widgets) rows.push(srow('위젯 바탕', '색은 지금 듣는 곡의 앨범 색을 따라가요', segmented([['solid', '진하게'], ['half', '반투명'], ['glass', '유리']], S.widBg || 'solid', v => { S.widBg = v; saveSettings(); pushWidgets(); })));
-  if (Y.lockWidget) rows.push(srow('잠금 화면 위젯', '잠금 화면을 길게 눌러 편집 → 위젯에서 울림을 골라 주세요 (One UI 9)'));
-  if (Y.coverWidget) rows.push(srow('커버 화면 위젯', '접은 채로 듣기: 설정 → 커버 화면 → 위젯에서 울림을 켜 주세요'));
-  if (Y.tiles) rows.push(srow('빠른 설정 버튼', '알림창을 내려 재생 · 음장을 바로 켜고 꺼요', btn('재생', () => act('addTile', 'play')), btn('음장', () => act('addTile', 'fx'))));
-  if (Y.handoff) rows.push(srow('다른 기기에서 이어 듣기', '같은 구글 계정의 태블릿이 가까이 있으면 듣던 곡 정보를 넘겨 그 기기의 울림에서 이어 들어요 (안드로이드 17 · 음악 파일은 그 기기에도 있어야 해요)',
-    switchEl(S.handoff !== false, v => { S.handoff = v; saveSettings(); platform.opt('handoff', v); }, '다른 기기에서 이어 듣기')));
-  if (Y.haptic) rows.push(srow('진동으로 알려 주기', '메뉴 · 스위치 · 곡 넘기기에 짧은 진동 (휴대폰의 터치 진동 설정을 따라요)', switchEl(S.haptic !== false, v => { S.haptic = v; saveSettings(); if (v) haptic('on'); }, '진동으로 알려 주기')));
-  return rows.length ? sgroup(Y.name || '이 기기', ...rows) : '';
+/* ---------- 가사 ---------- */
+function pageLyr(Y) {
+  return [
+    sgroup('찾기',
+      srow('인터넷에서 가사 자동으로 찾기', '곡이 바뀌면 제목 · 가수 · 앨범 · 길이로 LRCLIB(lrclib.net)와 다른 사용자들이 고른 가사 목록에서 찾아요 · 앱을 보고 있지 않을 때(백그라운드 재생)는 찾지 않아요', switchEl(S.lyrAuto, v => { S.lyrAuto = v; saveSettings(); }, '가사 자동으로 찾기')),
+      platform.network ? srow('모바일 데이터에서 가사 불러오기', '끄면 모바일 데이터로 연결돼 있을 때는 가사를 자동으로 찾지 않아요 (와이파이에 연결되면 찾아요 · 가사 화면의 [지금 찾기]는 언제든 돼요)',
+        switchEl(S.lyrOnData, v => { S.lyrOnData = v; saveSettings(); const t = list[P.index]; if (v && t && LY.state === 'data') loadLyrics(t); }, '모바일 데이터에서 가사 불러오기')) : null),
+    sgroup('보기',
+      srow('싱크 없는 가사 자동으로 맞추기', '시간 정보가 없는 가사는 노래를 한 번 분석해 줄마다 시간을 맞춰 따라 넘어가게 해요 (곡마다 한 번, 결과는 이 기기에만 저장)',
+        switchEl(S.lyrSync, v => { S.lyrSync = v; saveSettings(); const t = list[P.index]; if (t && LY.key === t.key) loadLyrics(t); }, '싱크 없는 가사 자동으로 맞추기')),
+      Y.pip ? srow('다른 앱으로 갈 때 가사 띄우기', '재생 화면을 보다가 홈으로 나가면 가사가 작은 창으로 떠 있어요 · 재생 화면의 단추로도 띄울 수 있어요', switchEl(!!S.pipAuto, v => { S.pipAuto = v; saveSettings(); pushPip(); }, '다른 앱으로 갈 때 가사 띄우기')) : null),
+    sgroup('함께 쓰기',
+      srow('내가 고른 가사를 다른 사용자와 나누기', '직접 고르거나 틀렸다고 한 가사를 자동으로 알려, 여러 사람이 고른 가사가 모두의 앱에 나와요. 곡 제목 · 가수 · 길이와 가사 번호만 익명으로 보내요.', switchEl(S.lyrShare, v => { S.lyrShare = v; saveSettings(); if (v) flushFeedback().catch(() => {}); }, '고른 가사 나누기'))),
+  ];
 }
-/* ---------- 고음질 출력 (DAC) ---------- */
-const OUT = { info: null, sinks: null };
+/* ---------- 알림 · 위젯 (안드로이드 · One UI): 이 버전에서 되는 것만 보임 ---------- */
+const sysAct = (what, arg) => { if (!platform.sysAct(what, arg)) toast('이 기기에서는 열 수 없어요'); };
+const sysBtn = (label, what, arg) => el('button', { class: 'btn', onclick: () => sysAct(what, arg) }, label);
+function pageNoti(Y) {
+  const own = S.ownCard !== false, off = own && Y.card === 'blocked';
+  return [
+    Y.card ? sgroup('알림창', srow('알림창 재생 버튼', !own ? '안드로이드가 그리는 플레이어예요 · 재생 버튼 그림은 시스템이 정해서 바꿀 수 없어요'
+      : off ? '울림의 알림이 꺼져 있어 지금은 시스템 플레이어로 나와요 · 알림을 켜면 울림 모양으로 바뀌어요' : '울림 아이콘과 앨범 색으로 그린 알림이에요 · 화면이 잠긴 동안에는 시스템 플레이어로 나와요',
+    off ? sysBtn('설정 열기', 'liveSettings') : null,
+    segmented([['own', '울림 모양'], ['system', '시스템 플레이어']], own ? 'own' : 'system', v => { S.ownCard = v === 'own'; saveSettings(); platform.opt('ownCard', S.ownCard); setTimeout(renderSettings, 480); }))) : null,
+    Y.widgets ? sgroup('위젯',
+      srow('홈 화면 위젯', '재생 · 음장 프리셋을 홈 화면에서 바로 · 크기를 바꾸면 배치도 바뀌어요', sysBtn('추가', 'pinWidget')),
+      srow('위젯 바탕', '색은 지금 듣는 곡의 앨범 색을 따라가요', segmented([['solid', '진하게'], ['half', '반투명'], ['glass', '유리']], S.widBg || 'solid', v => { S.widBg = v; saveSettings(); pushWidgets(); })),
+      Y.lockWidget ? srow('잠금 화면 위젯', '잠금 화면을 길게 눌러 편집 → 위젯에서 울림을 골라 주세요 (One UI 9)') : null,
+      Y.coverWidget ? srow('커버 화면 위젯', '접은 채로 듣기: 설정 → 커버 화면 → 위젯에서 울림을 켜 주세요') : null) : null,
+    Y.tiles ? sgroup('빠른 설정', srow('빠른 설정 버튼', '알림창을 내려 재생 · 음장을 바로 켜고 꺼요', sysBtn('재생', 'addTile', 'play'), sysBtn('음장', 'addTile', 'fx'))) : null,
+  ];
+}
+/* ---------- 업데이트 · 초기화 · 앱 정보 ---------- */
+function pageUpd() {
+  return [sgroup('',
+    srow(`지금 버전 ${VERSION}`, updateHint(), el('button', { class: 'btn' + (UPD.state === 'available' ? ' primary' : ''), id: 'updCheckBtn', onclick: () => (UPD.state === 'available' ? openUpdateDownload() : checkUpdate({ manual: true })) }, UPD.state === 'available' ? '받기' : '업데이트 확인')),
+    srow('자동 업데이트', platform.name === 'android' ? '새 버전이 나오면 알려 줘요 — [받기]를 누르면 브라우저에서 받아 설치해요' : '새 버전을 알아서 받아 두었다가 앱을 닫을 때 설치해요',
+      switchEl(S.autoUpdate, v => { S.autoUpdate = v; saveSettings(); if (v) checkUpdate(); else discardUpdate(); }, '자동 업데이트')))];
+}
+function pageReset() {
+  return [sgroup('',
+    srow('음장 효과 · 이퀄라이저 초기화', '모든 효과를 끄고 기본값으로', el('button', { class: 'btn', onclick: resetSound }, '초기화')),
+    srow('모든 설정 초기화', '재생목록은 그대로 두고 설정만', el('button', { class: 'btn', onclick: resetAll }, '초기화')))];
+}
+function pageAbout() {
+  const p = (name, text) => el('div', { class: 'srow about' }, el('div', {}, el('b', {}, name), el('br'), text));
+  return [
+    el('div', { class: 'aboutapp' }, el('img', { src: isDark() ? 'img/icon-dark.png' : 'img/icon.png', alt: '' }), el('b', {}, '울림'), el('span', {}, `버전 ${VERSION}`)),
+    sgroup('',
+      srow('GitHub', `github.com/${REPO}`, el('button', { class: 'btn', onclick: () => openExternal(`https://github.com/${REPO}`) }, '열기')),
+      srow('오픈소스 라이선스', 'Signalsmith Stretch (MIT) · FFmpeg (LGPL 2.1 이상)', el('button', { class: 'btn', onclick: showLicenses }, '보기'))),
+    sgroup('울림을 이루는 것',
+      p('음장 엔진', '브라우저 엔진(Chromium)에 들어 있는 네이티브 오디오 처리(컨볼루션 잔향 · HRTF 입체음향 · 다이내믹스 · 필터, 2~4배 오버샘플링)로 만들어 끊김이 없어요. 공개된 기법: bs2b 헤드폰 크로스피드(MIT), RBJ 오디오 EQ 필터 공식, MaxxBass 방식 가상 저음, 크리스탈라이저 등.'),
+      p('키 조절 · 코덱', '키 조절은 Signalsmith Stretch(MIT), 코덱 엔진은 FFmpeg 7.1.1(LGPL 2.1 이상 — 고치지 않고 wasm 으로 빌드, 소스 · 빌드 방법은 GitHub 의 codec 폴더와 릴리스 페이지)으로 DSD · APE · WavPack · ALAC · AIFF · WMA 등을 풀어요.'),
+      p('가사', 'LRCLIB(lrclib.net) — 사용자들이 함께 만드는 무료 공개 가사 데이터베이스에서 가져오고, 음악 파일에 들어 있는 가사와 같은 이름의 .lrc 파일도 읽어요.'),
+      p('동작 환경', `${platform.name === 'android' ? 'Android System WebView' : platform.name === 'electron' ? 'Electron · Chromium' : '브라우저'} 위에서 Web Audio API로 동작해요.`)),
+  ];
+}
+/* ---------- 소리 출력 · 고음질 출력 (DAC) ---------- */
+const OUT = { info: null, sinks: null, last: [] };
 const OUT_ICON = { usb: 'headphones', wired: 'headphones', bt: 'bluetooth', ble: 'bluetooth', hearing: 'hearing', hdmi: 'cast', cast: 'cast' };
 /** 재생 화면 · 재생 막대의 '출력 장치' 단추: 지금 소리가 나가는 곳의 그림 */
 function renderOutBtn() {
@@ -3212,7 +3323,7 @@ async function useSink(v) {
   let hw = 0; try { const c = new AudioContext({ sinkId: v && v !== 'default' ? v : undefined }); hw = c.sampleRate; c.close(); } catch (e) { /* noop */ }
   toast(hw && hw !== engine.ctx.sampleRate ? `출력 장치를 바꿨어요 · 앱을 다시 열면 이 장치의 ${kHz(hw)}로 맞춰요` : '출력 장치를 바꿨어요');
   const sel = $('sinkSel'); if (sel) sel.value = engine.sinkId;
-  renderOutput();
+  renderOutput(); if (NAV.view === 'set') setSums();
 }
 const kHz = r => (r % 1000 ? (r / 1000).toFixed(1) : r / 1000) + 'kHz';
 /** 파일 형식 한 줄: 'FLAC · 24bit · 96kHz · 무손실' */
@@ -3233,6 +3344,13 @@ async function curFmt() {
   if (d.codec) return null;                     // 코덱 엔진이 곧 알려 줌 (oninfo) — 파일을 한 번 더 열지 않음
   const info = await tagInfo(t).catch(() => null);
   return info && info.fmt ? info.fmt : null;
+}
+/** 지금 소리가 나가는 곳의 이름 (설정 목록 · 신호 경로) */
+function outName() {
+  const A = platform.audioOut;
+  if (platform.name === 'android') { if (!OUT.info && A && A.info) OUT.info = A.info(); return OUT_NAMES[((OUT.info && OUT.info.out) || {}).type] || '출력 장치'; }
+  const sinks = OUT.sinks || [], cur = sinks.find(x => x.deviceId === (engine.sinkId || 'default')) || sinks.find(x => x.deviceId === 'default');
+  return (cur && cur.label) || (engine.sinkId ? '고른 출력 장치' : '시스템 기본 장치');
 }
 const OUT_NAMES = { usb: 'USB DAC', wired: '유선 이어폰', bt: '블루투스', ble: '블루투스 LE', hearing: '보청기', speaker: '휴대폰 스피커', hdmi: 'HDMI', cast: '다른 기기로 전송', other: '외부 장치' };
 /** 재생 화면의 짧은 형식 표시: 'FLAC 24/96' · 'DSD64' · 'MP3 320k' (고해상도면 강조색) */
@@ -3255,7 +3373,7 @@ async function renderFmtTag() {
 async function renderOutput() {
   renderFmtTag();
   const box = $('outPath');
-  if (!box || NAV.view !== 'set') return;                  // 안 보이는 설정 화면은 고치지 않음 (들어갈 때 새로)
+  if (!box || !setOpen('out')) return;                     // 안 보이는 설정 화면은 고치지 않음 (들어갈 때 새로)
   const row = (k, v, hint) => el('div', { class: 'op-row' }, el('span', { class: 'op-k' }, k), el('span', { class: 'op-v' }, v, hint ? el('small', {}, hint) : null));
   const f = await curFmt().catch(() => null);
   const t = engine.deck.track, sr = engine.ctx.sampleRate;
@@ -3271,7 +3389,7 @@ async function renderOutput() {
   let outLine = '', outHint = '';
   const o = OUT.info;
   if (platform.name === 'android' && o) {
-    const d = o.out || {}, name = OUT_NAMES[d.type] || '출력 장치';
+    const d = o.out || {}, name = outName();
     outLine = name + (d.name && d.type !== 'speaker' && !d.name.includes(name) ? ` (${d.name})` : '');
     if (d.type === 'usb') {
       if (o.mixer) outLine += ` · ${o.mixer.bits}bit${o.mixer.float ? ' 실수' : ''} · ${kHz(o.mixer.rate)}`;
@@ -3279,12 +3397,12 @@ async function renderOutput() {
     } else if (d.type === 'bt' || d.type === 'ble') outHint = '블루투스는 휴대폰과 이어폰이 고른 코덱(LDAC · aptX · AAC 등)으로 보내요';
     else outHint = `휴대폰 DAC · ${kHz(o.native || sr)}`;
   } else {
-    const sinks = OUT.sinks || [], cur = sinks.find(x => x.deviceId === (engine.sinkId || 'default')) || sinks.find(x => x.deviceId === 'default');
-    outLine = (cur && cur.label) || (engine.sinkId ? '고른 출력 장치' : '시스템 기본 장치');
+    outLine = outName();
     outHint = platform.name === 'electron' ? `Windows 공유 모드 · ${kHz(sr)} 32bit 실수로 보냄 — 장치 형식은 Windows 소리 설정에서` : `${kHz(sr)} 32bit 실수`;
   }
-  box.replaceChildren(row('파일', fileLine, fileHint), el('div', { class: 'op-arrow' }, '↓'), row('앱 처리', procLine, procHint), el('div', { class: 'op-arrow' }, '↓'), row('출력', outLine, outHint),
-    el('div', { class: 'op-sep' }), row('안정성', ...stabText()));
+  OUT.last = [row('파일', fileLine, fileHint), el('div', { class: 'op-arrow' }, '↓'), row('앱 처리', procLine, procHint), el('div', { class: 'op-arrow' }, '↓'), row('출력', outLine, outHint),
+    el('div', { class: 'op-sep' }), row('안정성', ...stabText())];
+  box.replaceChildren(...OUT.last);
 }
 /** 재생 안정성 한 줄 (앱을 연 뒤부터) — [요약, 자세히] */
 function stabText() {
@@ -3304,20 +3422,18 @@ async function listSinks() {
   try { OUT.sinks = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audiooutput'); } catch (e) { OUT.sinks = []; }
   return OUT.sinks;
 }
-function outputGroup() {
-  const g = sgroup('고음질 출력 (DAC)', el('div', { class: 'opath', id: 'outPath' })), box = g.lastChild;
-  g.id = 'outGroup';
-  const A = platform.audioOut;
+function pageOut() {
+  const A = platform.audioOut, rows = [];
   if (platform.name === 'android' && A && A.info) {
     const o = OUT.info = A.info();
     if (o.hires) {
       const opts = [['auto', '자동 (최고 품질)'], ['off', '안드로이드 기본'], ...(o.options || []).map(x => [`${x.rate}/${x.enc}`, `${x.bits}bit${x.float ? ' 실수' : ''} · ${kHz(x.rate)}`])];
-      box.append(srow('USB DAC 출력 형식', (o.out && o.out.type === 'usb') ? 'DAC가 받는 형식 중에서 골라요 · 자동은 가장 높은 비트와 샘플레이트(최대 192kHz)' : 'USB DAC를 연결하면 적용돼요',
+      rows.push(srow('USB DAC 출력 형식', (o.out && o.out.type === 'usb') ? 'DAC가 받는 형식 중에서 골라요 · 자동은 가장 높은 비트와 샘플레이트(최대 192kHz)' : 'USB DAC를 연결하면 적용돼요',
         selectEl(opts, opts.some(x => x[0] === o.mode) ? o.mode : 'auto', v => { A.setMode(v); })));
-    } else box.append(srow('USB DAC 출력 형식', '안드로이드 14 이상에서 USB DAC로 최고 품질(예: 32bit · 192kHz)을 직접 고를 수 있어요. 지금은 안드로이드가 정한 형식으로 나가요'));
+    } else rows.push(srow('USB DAC 출력 형식', '안드로이드 14 이상에서 USB DAC로 최고 품질(예: 32bit · 192kHz)을 직접 고를 수 있어요. 지금은 안드로이드가 정한 형식으로 나가요'));
     if (o.out && (o.out.type === 'bt' || o.out.type === 'ble'))
-      box.append(srow('블루투스 음질', 'LDAC를 지원하는 이어폰이면 휴대폰 설정 → 개발자 옵션 → 블루투스 오디오 LDAC 코덱의 재생 품질을 \'오디오 품질에 최적화됨(990kbps)\'으로 두면 가장 좋아요'));
-    box.append(srow('다른 앱을 쓸 때 끊김 방지', '소리를 0.15초 앞서 넉넉히 만들어 두어, 다른 앱 화면이 바뀌며 휴대폰이 바쁠 때도 끊기지 않게 해요 · 끄면 배터리를 조금 아끼지만 끊길 수 있어요 (앱을 다시 열면 적용)',
+      rows.push(srow('블루투스 음질', 'LDAC를 지원하는 이어폰이면 휴대폰 설정 → 개발자 옵션 → 블루투스 오디오 LDAC 코덱의 재생 품질을 \'오디오 품질에 최적화됨(990kbps)\'으로 두면 가장 좋아요'));
+    rows.push(srow('다른 앱을 쓸 때 끊김 방지', '소리를 0.15초 앞서 넉넉히 만들어 두어, 다른 앱 화면이 바뀌며 휴대폰이 바쁠 때도 끊기지 않게 해요 · 끄면 배터리를 조금 아끼지만 끊길 수 있어요 (앱을 다시 열면 적용)',
       switchEl(S.steady !== false, v => { S.steady = v; saveSettings(); toast('앱을 다시 열면 적용돼요'); }, '다른 앱을 쓸 때 끊김 방지')));
   } else if (A && A.pickSink && engine.canPickSink) {
     const sel = selectEl([['', '시스템 기본 장치']], engine.sinkId, v => useSink(v));
@@ -3328,18 +3444,18 @@ function outputGroup() {
         .map(([v, l]) => el('option', { value: v, selected: v === cur || null }, l)));
       renderOutput();
     });
-    box.append(srow('출력 장치', 'USB DAC · 오디오 인터페이스를 고르면 그 장치로 내보내요', sel));
+    rows.push(srow('출력 장치', 'USB DAC · 오디오 인터페이스를 고르면 그 장치로 내보내요', sel));
     if (platform.audioOut.openSoundSettings && navigator.userAgent.includes('Windows'))
-      box.append(srow('장치 형식 (비트 · 샘플레이트)', 'Windows 소리 설정 → 출력 장치 속성 → 형식에서 24비트 · 192000Hz 처럼 높이면, 앱을 다시 열 때 그 형식으로 맞춰 내보내요',
+      rows.push(srow('장치 형식 (비트 · 샘플레이트)', 'Windows 소리 설정 → 출력 장치 속성 → 형식에서 24비트 · 192000Hz 처럼 높이면, 앱을 다시 열 때 그 형식으로 맞춰 내보내요',
         el('button', { class: 'btn', onclick: () => platform.audioOut.openSoundSettings() }, '소리 설정 열기')));
   }
-  setTimeout(renderOutput, 0);
-  return g;
+  queueMicrotask(renderOutput);
+  return [el('div', { id: 'outGroup' }, sgroup('지금 소리가 나가는 길', el('div', { class: 'opath', id: 'outPath' }, ...OUT.last)), rows.length ? sgroup('고음질 출력 (DAC)', ...rows) : null)];
 }
 if (platform.audioOut && platform.audioOut.onChange) platform.audioOut.onChange(o => {
   const prev = OUT.info && OUT.info.out && OUT.info.out.type;
   OUT.info = o; renderOutBtn();
-  if (prev !== (o.out && o.out.type)) { if (haveSettings()) renderSettings(); else SETV.dirty = true; } else renderOutput();
+  if (prev !== (o.out && o.out.type)) renderSettings(); else renderOutput();
 });
 if (navigator.mediaDevices && navigator.mediaDevices.addEventListener && platform.audioOut && platform.audioOut.pickSink) {
   navigator.mediaDevices.addEventListener('devicechange', async () => {
@@ -3349,7 +3465,7 @@ if (navigator.mediaDevices && navigator.mediaDevices.addEventListener && platfor
     } else if (S.sink && S.sink.id && engine.sinkId !== S.sink.id && sinks.some(d => d.deviceId === S.sink.id)) {
       await engine.setSink(S.sink.id);                                             // 다시 꽂음 → 그 장치로
     }
-    if (haveSettings()) renderSettings(); else SETV.dirty = true;
+    renderSettings();
   });
 }
 
@@ -3760,7 +3876,7 @@ function applyTheme() {
   if (NAV.view === 'eq') drawCurve();
 }
 mqDark.addEventListener('change', () => { if (S.theme === 'system' && phoneNight == null) applyTheme(); });
-if (platform.systemColor) platform.systemColor(c => { if (c === SYS.color) return; SYS.color = c; if (S.accent === 'system') { relight(); if (NAV.view === 'eq') drawCurve(); } if (NAV.view === 'set') renderSettings(); else SETV.dirty = true; });
+if (platform.systemColor) platform.systemColor(c => { if (c === SYS.color) return; SYS.color = c; if (S.accent === 'system') { relight(); if (NAV.view === 'eq') drawCurve(); } renderSettings(); });
 // 폰 ↔ 넓은 화면 (창 크기 · 화면 회전 · 폴드 펼침)
 let lastNarrow = narrow(), lastPair = pair();
 function onLayout() {
@@ -3768,7 +3884,6 @@ function onLayout() {
   if (n === lastNarrow && p === lastPair) return;
   lastNarrow = n; lastPair = p;
   if (SHEET.run) { SHEET.run.stop(); SHEET.run = null; sheetRest(); }
-  setGlass(S.glass, n);
   if (n && NAV.view === 'lyr') go('home');
   if (PL.open) setPlayerTab(n && !p && PL.tab === 'queue' ? null : PL.tab);
   hostLyrics(); renderTopbar(); updateTimeUI(true); onScroll();
@@ -3781,15 +3896,14 @@ PHONE_MQ.addEventListener('change', onLayout);
 PAIR_MQ.addEventListener('change', onLayout);
 
 /* ======================= 움직이는 그림: 스펙트럼 · 물결 진행 막대 =======================
-   PC 왼쪽 메뉴의 스펙트럼 · 재생 화면 그림 위의 막대 · 폰의 물결 진행 막대를 시계 하나로 1초에 30장 그린다 (PC 창이 뒤에 있으면 15장).
+   PC 왼쪽 메뉴의 스펙트럼 · 폰의 물결 진행 막대를 시계 하나로 1초에 30장 그린다 (PC 창이 뒤에 있으면 15장). 재생 화면의 앨범 그림 위에는 아무것도 얹지 않음 (1.5.0 까지는 막대가 있었음).
    보이는 곳이 없거나 화면이 꺼졌거나 음악이 멈추면 완전히 멈추고, 배터리 절약 중이면 움직이지 않는다 — 시간 글자 · 가사 줄은 clockTick 이 맡음 */
 const fbuf = new Uint8Array(engine.analyser.frequencyBinCount);
-/** 재생 화면에 그림이 보이는 때 (폰은 다음 트랙 · 가사를 열면 그림 자리가 가려짐). 막대와 물결은 이때만 움직임: 가사를 읽는 동안은 물결을 잔잔하게 재워 배터리를 아낌 */
+/** 재생 화면에 그림이 보이는 때 (폰은 다음 트랙 · 가사를 열면 그림 자리가 가려짐). 물결은 이때만 출렁임: 가사를 읽는 동안은 잔잔하게 재워 배터리를 아낌 */
 const artOn = () => PL.open && !PIP.on && !(narrow() && !pair() && PL.tab);
 const VZ = [
   { c: $('viz'), on: () => !narrow() && !PL.open && !PIP.on },
-  { c: $('pViz'), on: () => artOn(), ink: 'rgba(255, 255, 255, .95)' },      // 그림 아래쪽은 늘 어둡게 깔려 있음
-].map(v => ({ ...v, g: v.c.getContext('2d'), w: 0, h: 0, bars: new Float32Array(64), paths: null, dirty: true }));
+].map(v => ({ ...v, g: v.c.getContext('2d'), w: 0, h: 0, bars: new Float32Array(64) }));
 const vizOff = () => S.viz === false || isSaving();
 function sizeViz(v) {
   const dpr = Math.min(2, window.devicePixelRatio || 1), w = v.w = v.c.clientWidth, h = v.h = v.c.clientHeight, pw = Math.round(w * dpr), ph = Math.round(h * dpr);
@@ -3848,7 +3962,7 @@ function drawViz(v, idle) {
   const g = v.g;
   g.clearRect(0, 0, v.w, v.h);
   if (!vizColor) vizColor = getComputedStyle(document.documentElement).getPropertyValue('--viz').trim() || '#fff';
-  g.fillStyle = v.ink || vizColor;
+  g.fillStyle = vizColor;
   // 막대마다 네모 하나씩 (밝기 네 단계). 여러 막대를 한 경로로 묶으면 부르는 수는 줄지만, 경로는 그래픽 장치가 따로 겹쳐 칠해야 해서 몇 배 비쌈 — 네모는 한 번에 몰아 그림
   for (let i = 0; i < n; i++) {
     const x = v.bars[i], hgt = Math.max(2, x * v.h);
@@ -3865,7 +3979,7 @@ const WAVE = (() => {
   return { ...w, on: () => PL.open && narrow() && !PIP.on && w.w > 0, get w() { return w.w; } };
 })();
 /* 재생 막대의 흐름 (js/flow.js). 물결 막대는 화면 시계(vizFrame)가 돌 때는 거기서 장마다 자리를 읽고, 시계가 쉴 때만 여기서 */
-const seekPart = [$('seekFill'), $('seekKnob'), $('pprogFill'), $('pipFill')];
+const seekPart = [$('seekFill'), $('seekKnob'), $('pprogFill'), $('pipFill')], CLOCK = songClock();
 const FLOW = flow({
   bars: [
     { el: seek, on: () => !narrow() && !PIP.on, put(f) { seekPart[0].style.transform = `scaleX(${f.toFixed(5)})`; seekPart[1].style.transform = `translateX(${(f * 100).toFixed(3)}%)`; } },
@@ -3873,20 +3987,16 @@ const FLOW = flow({
     { el: $('pWave'), on: () => WAVE.on(), put(f) { if (!VIZ.raf && !VIZ.timer) WAVE.to(f); } },
     { el: $('pipFill').parentNode, on: () => PIP.on, put(f) { seekPart[3].style.transform = `scaleX(${f.toFixed(5)})`; } },
   ],
-  read: barPos, awake: uiOn, wait: () => document.documentElement.classList.contains('sheeting'), saving: isSaving, beat: { len: BEAT.len, at: () => BEAT.at, min: () => (narrow() ? 1 : 2) },
+  read: barPos, awake: uiOn, wait: () => document.documentElement.classList.contains('sheeting'), beat: { len: BEAT.len, at: () => BEAT.at },
   step() { if (timeInBar()) updateTimeUI(); },
 });
-/** 막대가 보여 줄 자리: 끄는 동안은 손가락, 아니면 노래.
-    엔진은 노래의 자리를 소리 뭉치만큼씩(휴대폰은 0.15초) 건너뛰며 알려 주므로, 그사이는 시계로 이어 고르게 흐르게 함 */
-const SONG = { a: null, rate: 1, base: 0, now: 0 };        // base: 노래의 자리 − 시계 (초). 막 건너뛴 직후가 맞는 값이라 가장 앞선 것을 따름
+/** 막대가 보여 줄 자리: 끄는 동안은 손가락, 아니면 노래 — 고르게 흐르는 시계(js/flow.js songClock)로 */
 function barPos() {
-  if (P.dragging || P.pDragging) { SONG.a = null; return { f: (P.dragging ? seek : pSeek).value / 1000, speed: 0, held: true }; }
   const { at, dur, f } = playPos(), a = engine.deck.a, rate = a.playbackRate || 1;
-  if (!isPlaying() || !dur) { SONG.a = null; return { f, speed: 0, held: false }; }
-  const now = performance.now() / 1000, base = at - now * rate, same = SONG.a === a && SONG.rate === rate && Math.abs(base - SONG.base) < 0.3;
-  SONG.base = same ? Math.max(base, SONG.base - (now - SONG.now) * 0.002) : base;      // 새 곡 · 건너뛰기 · 빠르기가 바뀜 → 처음부터
-  SONG.a = a; SONG.rate = rate; SONG.now = now;
-  return { f: clamp((now * rate + SONG.base) / dur, 0, 1), speed: rate / dur, held: false };
+  if (P.dragging || P.pDragging) { CLOCK.jump(); return { f: (P.dragging ? seek : pSeek).value / 1000, speed: 0, held: true }; }
+  if (!dur) return { f, speed: 0, held: false };
+  if (!isPlaying()) return { f: clamp(CLOCK.rest(a, at) / dur, 0, 1), speed: 0, held: false };
+  return { f: clamp(CLOCK.read(a, at, rate, performance.now() / 1000) / dur, 0, 1), speed: rate / dur, held: false };
 }
 const VIZ = { raf: 0, timer: 0, at: 0 };
 function vizFrame() {
@@ -3962,7 +4072,7 @@ if (platform.pip && platform.pip.controls) {                      // PC: 창 안
 $('pipArt').onclick = () => { if (platform.pip && platform.pip.exit) platform.pip.exit(); };
 if (platform.name === 'android') $('pip').classList.add('grow');
 if (platform.onPip) platform.onPip((on, fail) => { if (fail) toast('작은 창을 띄울 수 없어요 — 휴대폰 설정에서 울림의 “화면 속 화면(PIP)”을 허용해 주세요'); PIP.set(on); });
-if (platform.onSys) platform.onSys(() => { if (NAV.view === 'set') renderSettings(); else SETV.dirty = true; });      // 알림 권한을 묻는 창에 답했음
+if (platform.onSys) platform.onSys(() => renderSettings());      // 알림 권한을 묻는 창에 답했음
 if (platform.onTile) platform.onTile(r => { if (r === 2 || r === 1) toast(r === 2 ? '빠른 설정에 넣었어요' : '이미 빠른 설정에 있어요'); });
 /** 안드로이드에 '다른 앱으로 갈 때 저절로 작은 창으로' 를 알림 — 설정을 켰고 재생 화면을 보며 듣는 중일 때만 */
 function pushPip() { if (platform.pip && platform.pip.auto) platform.pip.auto(!!S.pipAuto && PL.open && isPlaying()); }
@@ -4172,8 +4282,8 @@ async function init() {
   const hint = platform.resumeHint ? platform.resumeHint() : null;
   const resumeKey = (hint || S.resume) ? S.lastKey : null, resumePos = hint && hint.pos >= 0 ? hint.pos / 1000 : S.lastPos || 0;   // 시작 전에 기억해 둔다
   applyTheme();
-  setGlass(S.glass, narrow());
-  lens($('pbarGlass'), { light: true }); lens($('bnavGlass'), { light: true });
+  setGlass(S.glass);
+  lens($('pbarGlass')); lens($('bnavGlass'));
   watchPower(platform.powerSave);
   renderTransport();
   go('home', { push: false });
@@ -4190,8 +4300,8 @@ async function init() {
   if (S.handoff === false && platform.opt) platform.opt('handoff', false);
   if (platform.sys && platform.sys()) platform.opt('ownCard', S.ownCard !== false);
   pushPip();
-  // 음장 · 이퀄라이저 · 설정 화면은 켠 뒤 한가할 때 하나씩 미리 만들어 둠 (여는 시간도, 그 화면을 처음 열 때도 빠르게)
-  const rest = [needFx, needEq, () => { if (SETV.dirty && NAV.view !== 'set') renderSettings(); }];
+  // 음장 · 이퀄라이저 화면은 켠 뒤 한가할 때 하나씩 미리 만들어 둠 (여는 시간도, 그 화면을 처음 열 때도 빠르게)
+  const rest = [needFx, needEq];
   const idle = f => (typeof requestIdleCallback === 'function' ? requestIdleCallback(f, { timeout: 3000 }) : setTimeout(f, 120));
   const build = () => { const f = rest.shift(); if (f) { f(); idle(build); } };
   setTimeout(() => idle(build), 700);
@@ -4211,6 +4321,8 @@ async function init() {
    (앱이 직접 APK 를 내려받아 설치하는 기능은 Play 프로텍트가 '유해한 앱'으로 막아서 1.1.1 부터 쓰지 않음) */
 const UPD = { state: 'idle', version: null, notes: '', url: '', err: '' };   // idle · checking · downloading · ready · available · installing · latest · error
 const ANDROID_UPD = () => platform.name === 'android';
+/** 새 버전이 있거나 받는 중인지 */
+const updNew = () => ['downloading', 'ready', 'available', 'installing'].includes(UPD.state);
 function updateHint() {
   const v = UPD.version;
   return UPD.state === 'checking' ? '새 버전을 확인하는 중이에요…'
@@ -4239,9 +4351,8 @@ function renderUpdate() {
         el('button', { class: 'btn primary', disabled: busy, onclick: restartForUpdate }, '지금 다시 시작'));
     }
   }
-  const btn = document.getElementById('updCheckBtn');
-  const sm = btn && btn.closest('.srow') && btn.closest('.srow').querySelector('small');
-  if (sm) sm.textContent = updateHint();
+  if (setOpen('upd')) renderSetPage();
+  if (NAV.view === 'set') setSums();
 }
 function openUpdateDownload() {
   if (!UPD.url) return;
@@ -4291,4 +4402,4 @@ window.__ullim = { engine, S, get list() { return list; }, get pls() { return pl
   addItems, playIndex, playFromShown, applySoundPreset, go, back, P, NAV, PL, setTab: t => (t === 'list' ? showPlaylist(shown) : go(t)), showPlaylist, createPlaylist, renamePlaylist, deletePlaylist, duplicatePlaylist,
   addTracksTo, removeTracks, moveTrack, enterEdit, exitEdit, toggleSel, selectAllVisible, newPlaylistFrom, moveTracksTo, pickInto, pickToNew, folderName, suggestName, josa,
   get EDIT() { return EDIT; }, managePlaylists, toM3U, importPlaylists, checkUpdate, UPD, STAB, VQ, FLOW, stabText, LATENCY,
-  openPlayer, closePlayer, setPlayerTab, playIn, renderHome, recentPl, genrePl, allSongsPl, genreGroups, library, get recent() { return recent; }, toggleSearch, LY, applyTheme, applyAccent, setPlayGlyph, lights, ACCENTS, get ACC() { return ACC; }, setGlassMode: () => setGlass(S.glass, narrow()) };
+  openPlayer, closePlayer, setPlayerTab, playIn, renderHome, recentPl, genrePl, allSongsPl, genreGroups, library, get recent() { return recent; }, toggleSearch, LY, applyTheme, applyAccent, setPlayGlyph, lights, ACCENTS, get ACC() { return ACC; }, setGlassMode: () => setGlass(S.glass), openSet, renderSettings, SETV, SETS };

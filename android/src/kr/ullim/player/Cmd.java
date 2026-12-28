@@ -36,6 +36,11 @@ public class Cmd extends BroadcastReceiver {
         final String cmd = i.getStringExtra(K_CMD), arg = i.getStringExtra(K_ARG);
         if (cmd == null) return;
         if ("sleepHide".equals(cmd)) { SleepLive.hidden = true; SleepLive.shown = ""; return; }      // 수면 타이머 알림을 밀어서 치움
+        if ("cardHide".equals(cmd)) { PlaybackService.swiped(); return; }                                   // 재생 중에 재생 알림을 밀어서 치움
+        if ("seekTo".equals(cmd)) {                                                                         // 재생 알림의 막대를 누름: 곡의 몇 천분의 몇 자리로
+            if (Now.alive() && Now.dur > 0) MainActivity.command("seek", String.valueOf(Now.dur * Integer.parseInt(arg) / 1000));
+            return;
+        }
         if (Now.alive()) { MainActivity.command(cmd, arg); return; }
         // 그사이 앱이 닫혔음 → 위젯 · 버튼을 '닫혀 있음'으로 고치고, 틀어 달라는 것이면 앱을 열어 이어서
         Now.load(c);

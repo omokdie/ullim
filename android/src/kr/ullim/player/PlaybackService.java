@@ -12,6 +12,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.ServiceInfo;
+import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.drawable.Icon;
 import android.media.AudioManager;
@@ -30,6 +31,7 @@ import android.os.SystemClock;
  *    — PlaybackState 의 기본 동작에는 그림을 넣을 자리가 없고, 덧붙인 동작(무작위 · 반복)만 우리 그림을 씀
  *  - 울림 모양(own, 안드로이드 13+): 앱이 직접 그린 알림(n_card · n_card_big). 울림 아이콘 · 앨범 색 그라데이션이 나오는 대신, 미디어 알림이 아니라서 잠금 화면 플레이어가 없음
  *    → 화면이 꺼졌거나 잠긴 동안에는 시스템 플레이어로, 잠금을 풀면 울림 모양으로 바꿔 띄움 (locked · guard). 설정 '알림창 재생 버튼'에서 늘 시스템 플레이어로 둘 수도 있음
+ *    재생 막대는 알림 안에서 스스로 흐름 (V33.line) — 초마다 알림을 다시 띄우면 그때마다 시스템이 알림을 통째로 새로 만들어 배터리를 쓰고, 마침 누르고 있던 단추가 듣지 않음
  *    두 모양은 알림 번호가 다름: 같은 번호로 바꿔 끼우면 시스템이 '미디어가 끝났다'고 보고 그 번호의 알림을 함께 치워 버림 (안드로이드 14 가상 기기에서 봄)
  */
 public class PlaybackService extends Service {
@@ -93,7 +95,10 @@ public class PlaybackService extends Service {
     }
     static final Runnable LOOK = PlaybackService::relook;
     final BroadcastReceiver guard = new Guard();
-    boolean guardOn, away;
+    boolean guardOn, away, night;
+    /** 재생 중인 울림 모양 알림을 사용자가 밀어서 치움 (안드로이드 14+) → 곡 · 상태가 바뀔 때까지 다시 띄우지 않음 */
+    boolean gone;
+    final Runnable beat = this::beat;
 
     /** 재생 알림이 떠 있거나 곧 뜸 */
     static boolean running() { PlaybackService s = inst; return starting || s != null && !s.closing; }
@@ -135,6 +140,7 @@ public class PlaybackService extends Service {
         wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ullim:playback");
         wakeLock.setReferenceCounted(false);
         away = locked();
+        night = Screen.isNight(getResources().getConfiguration());
         if (Build.VERSION.SDK_INT >= 33) {
             IntentFilter f = new IntentFilter(Intent.ACTION_SCREEN_OFF);
             f.addAction(Intent.ACTION_SCREEN_ON);
@@ -233,20 +239,47 @@ public class PlaybackService extends Service {
     /** 설정 · 권한 · 잠금이 바뀜 → 모양이 달라질 때만 다시 띄움 */
     static void relook() { final PlaybackService s = inst; if (s != null && !s.closing && s.notified && s.own != s.ownNow()) s.foreground(); }
     /** 앨범 색이 바뀜 (울림 모양에만 보임) */
-    static void repaint() { final PlaybackService s = inst; if (s != null && !s.closing && s.notified && s.own) s.foreground(); }
+    static void repaint() { final PlaybackService s = inst; if (s != null && !s.closing && s.notified && s.own && !s.gone) s.foreground(); }
 
     int shuffleIcon() { return shuffle ? R.drawable.ic_n_shuffle_on : R.drawable.ic_n_shuffle_off; }
     String shuffleLabel() { return shuffle ? "무작위 재생 끄기" : "무작위 재생"; }
     int repeatIcon() { return "one".equals(repeat) ? R.drawable.ic_n_repeat_one : "off".equals(repeat) ? R.drawable.ic_n_repeat_off : R.drawable.ic_n_repeat_all; }
     String repeatLabel() { return "one".equals(repeat) ? "한 곡 반복 중" : "off".equals(repeat) ? "반복 안 함" : "전체 반복 중"; }
 
+    /* 울림 모양의 재생 막대는 알림창에 보일 때부터 스스로 흐르고(앱은 알림창이 열린 것을 알 수 없음) 닫혀 있는 동안에는 띄운 자리에 멈춰 있음
+       → 다시 열었을 때 많이 밀려 있지 않게 이따금 새 자리에서 다시 띄움: 막대 길이의 2% 만큼 흐를 때마다(4 ~ 15초). 앱 화면을 보고 있는 동안(알림창이 닫혀 있음)에는 15초마다.
+       곡 · 상태가 바뀐 바로 뒤에는 10초 동안 띄우지 않음: 알림의 단추를 거푸 누르는 중일 수 있고, 다시 띄우는 순간 눌려 있던 단추는 듣지 않음 */
+    void nextBeat(long least) {
+        idle.removeCallbacks(beat);
+        if (own && playing && !closing && !gone && dur > 0) idle.postDelayed(beat, MainActivity.focused ? 15000 : Math.max(least, Math.min(15000, (long) (dur / rate / 50))));
+    }
+    void beat() {
+        if (closing || !notified || !own || !playing || gone) return;
+        if (!ownNow()) { foreground(); return; }
+        try { ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).notify(NID_OWN, build()); } catch (Exception e) { return; }      // 서비스는 그대로 두고 알림의 내용만
+        nextBeat(4000);
+    }
+    /** 앱 화면이 앞에 나오거나 가려짐: 알림창을 내리는 중일 수 있음 → 막대를 바로 지금 자리로 */
+    static void focus(boolean on) { final PlaybackService s = inst; if (s != null) { if (on) s.nextBeat(4000); else s.beat(); } }
+    /** 사용자가 알림을 치움 (Cmd) */
+    static void swiped() { final PlaybackService s = inst; if (s != null) { s.gone = true; s.idle.removeCallbacks(s.beat); } }
+    /** 밝은 화면 ↔ 어두운 화면: 알림의 바탕색은 띄울 때의 것이라 다시 */
+    @Override
+    public void onConfigurationChanged(Configuration c) {
+        super.onConfigurationChanged(c);
+        final boolean n = Screen.isNight(c);
+        if (n != night) { night = n; repaint(); }
+    }
+
     void foreground() {
         final boolean was = own;
+        gone = false;
         try {
             Notification n = build();
             if (Build.VERSION.SDK_INT >= 29) startForeground(own ? NID_OWN : NID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
             else startForeground(NID, n);
             if (was != own) ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).cancel(own ? NID : NID_OWN);
+            nextBeat(10000);
         } catch (Exception e) { own = was; android.util.Log.w("Ullim", "재생 알림을 띄우지 못함", e); }      // 지금은 허락되지 않음 → 알림 없이 재생만
     }
 
@@ -275,7 +308,7 @@ public class PlaybackService extends Service {
                 .setCategory(Notification.CATEGORY_TRANSPORT);
         if (Build.VERSION.SDK_INT >= 31) b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
         final PendingIntent close = PendingIntent.getService(this, 13, new Intent(this, PlaybackService.class).setAction(A_CLOSE), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        if (own) return V33.dress(this, b.setDeleteIntent(playing ? null : close)).build();       // 14+ 는 재생 중에도 밀어서 치울 수 있음 → 소리는 그대로 두고 다음에 바뀔 때 다시 나옴
+        if (own) return V33.dress(this, b.setDeleteIntent(playing ? Cmd.here(this, "cardHide", null) : close)).build();       // 14+ 는 재생 중에도 밀어서 치울 수 있음 → 소리는 그대로 두고 다음에 바뀔 때 다시 나옴
         if (Now.cover != null) b.setLargeIcon(Now.cover);       // 큰 그림은 미디어 정보(MediaMetadata)로 — 알림에는 작은 것으로 메모리를 아낌
         // 무작위 · 이전 · 재생 · 다음 · 반복 (가운데 재생을 기준으로 좌우 대칭, 아이콘은 앱과 같은 24dp 벡터) — 접힌 알림에는 이전 · 재생 · 다음
         b.addAction(act(shuffleIcon(), shuffleLabel(), A_SHUFFLE, 14));
@@ -306,14 +339,66 @@ public class PlaybackService extends Service {
                     .setGroup(CH_OWN)                                                                                      // 묶음을 따로 두지 않으면 수면 타이머 알림과 한 줄로 묶여 단추가 가려짐
                     .setCustomContentView(s.card(false)).setCustomBigContentView(s.card(true));
         }
+
+        static final int RUN = 40000;                                  // res/drawable/n_run.xml 의 움직임: 40초 동안 너비의 96%, 번지는 끝 4%
+        static final float TIP = .04f;
+        static final int W = 640, H = 12;
+        static final int[] SEEK = {R.id.n_s0, R.id.n_s1, R.id.n_s2, R.id.n_s3, R.id.n_s4, R.id.n_s5, R.id.n_s6, R.id.n_s7, R.id.n_s8, R.id.n_s9,
+                R.id.n_s10, R.id.n_s11, R.id.n_s12, R.id.n_s13, R.id.n_s14, R.id.n_s15, R.id.n_s16, R.id.n_s17, R.id.n_s18, R.id.n_s19};
+        /**
+         * 재생 막대 = 지나온 길(그림) + 그 끝에서 앞으로 스스로 자라는 조각(n_run).
+         *  조각은 '늘 도는 막대'의 그림으로 넣은 움직이는 벡터라, 알림이 보이는 동안 시스템이 화면 갱신마다 부드럽게 그려 줌 → 알림을 다시 띄우지 않아도 40초 동안 곡과 같은 빠르기로 흐름.
+         *  빠르기는 움직임의 길이가 정해져 있으므로 조각을 놓을 자리의 너비로 맞춤: 너비 = 40초 동안 흐를 만큼. 막대의 실제 너비(px)는 몰라도 됨 — LinearLayout 의 weightSum 으로 '전체의 몇 분의 몇'을 줌
+         */
+        static void line(PlaybackService s, android.widget.RemoteViews v, boolean big) {
+            final long dur = Now.dur;
+            v.setViewVisibility(R.id.n_line, dur > 0 ? android.view.View.VISIBLE : android.view.View.INVISIBLE);
+            if (dur <= 0) return;
+            final float p = Math.min(1, Now.posNow() / (float) dur), speed = android.animation.ValueAnimator.getDurationScale();      // 0 = 휴대폰에서 애니메이션을 끔 → 흐르지 않고 다시 띄울 때마다 옮겨 감
+            final boolean run = Now.playing && speed > 0;
+            final float span = RUN * (run ? speed : 1) * Now.rate / dur / (1 - TIP), tip = span * TIP, from = Math.max(0, p - tip / 2);      // 조각의 너비 · 번지는 끝의 너비(그 가운데가 지금 자리) · 조각이 시작하는 자리
+            final float soft = run ? 0 : Math.min(24, Math.max(4, tip * W)), end = run ? from * W + 1.5f : p * W + soft / 2;
+            v.setIcon(R.id.n_base, "setImageIcon", Icon.createWithBitmap(path(end, soft, false)), Icon.createWithBitmap(path(end, soft, true)));
+            v.setViewVisibility(R.id.n_run1, run ? android.view.View.VISIBLE : android.view.View.GONE);
+            if (run) {
+                v.setFloat(R.id.n_run1, "setWeightSum", 1 / (from + span));                // 처음 ~ 조각의 끝
+                v.setFloat(R.id.n_run2, "setWeightSum", (from + span) / span);             // 그 안의 오른쪽 끝에 조각
+                v.setColorStateList(R.id.n_run, "setIndeterminateTintList", android.content.res.ColorStateList.valueOf(Now.pal[6]), android.content.res.ColorStateList.valueOf(Now.pal[2]));
+            }
+            if (big) for (int k = 0; k < SEEK.length; k++) v.setOnClickPendingIntent(SEEK[k], Cmd.here(s, "seekTo", String.valueOf(k == 0 ? 0 : (k * 2 + 1) * 500 / SEEK.length)));      // 누르면 그 자리로 (끌어서 옮기기는 알림에서 안 됨)
+        }
+        /** 막대의 바탕과 지나온 길(그라데이션). x: 길이 끝나는 자리 · soft: 옅게 번지는 끝의 길이 (그림의 점) */
+        static Bitmap path(float x, float soft, boolean dark) {
+            final Bitmap b = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);
+            final android.graphics.Canvas g = new android.graphics.Canvas(b);
+            final android.graphics.Paint a = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG | android.graphics.Paint.DITHER_FLAG);
+            final float r = H / 2f;
+            a.setColor(dark ? 0x36FFFFFF : 0x2615181E);
+            g.drawRoundRect(0, 0, W, H, r, r, a);
+            if (x <= soft / 2 + 1) return b;                           // 맨 처음
+            final int tip = Now.pal[dark ? 2 : 6], tail = mix(Now.gem[dark ? 0 : 2], tip, .42f);
+            final float k = Math.max(0, 1 - soft / x);
+            a.setColor(0xFF000000);                                    // 셰이더에도 붓의 투명도가 곱해지므로 불투명하게
+            a.setShader(new android.graphics.LinearGradient(0, 0, x, 0, new int[]{tail, mix(tail, tip, k), soft > 0 ? tip & 0xFFFFFF : tip}, new float[]{0, k, 1}, android.graphics.Shader.TileMode.CLAMP));
+            g.save();
+            g.clipRect(0, 0, x, H);
+            g.drawRoundRect(0, 0, W, H, r, r, a);
+            g.restore();
+            return b;
+        }
+        static int mix(int a, int b, float t) {
+            int c = 0xFF000000;
+            for (int k = 0; k <= 16; k += 8) c |= Math.round((a >> k & 255) * (1 - t) + (b >> k & 255) * t) << k;
+            return c;
+        }
     }
     android.widget.RemoteViews card(boolean big) {
         final android.widget.RemoteViews v = new android.widget.RemoteViews(getPackageName(), big ? R.layout.n_card_big : R.layout.n_card);
         Widgets.base(this, v, big ? 84 / 52f : 1);
         v.setInt(R.id.w_bg, "setImageAlpha", 255);                     // '위젯 바탕' 설정과 상관없이
+        V33.line(this, v, big);
         if (big) {
             Widgets.times(v);
-            Widgets.ink(v, R.id.n_slash, 0xB015181E, 0xB8FFFFFF);
             icon(v, R.id.n_shuffle, R.id.n_shuffle_ic, shuffleIcon(), "shuffle", shuffleLabel());
             icon(v, R.id.n_repeat, R.id.n_repeat_ic, repeatIcon(), "repeat", repeatLabel());
         }
@@ -342,6 +427,7 @@ public class PlaybackService extends Service {
         closing = true;
         idle.removeCallbacks(idleClose);
         idle.removeCallbacks(widgetTick);
+        idle.removeCallbacks(beat);
         idle.removeCallbacks(LOOK);
         metaSet = stateSet = notified = false;
         noisy(false);

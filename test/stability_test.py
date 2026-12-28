@@ -80,7 +80,7 @@ with sync_playwright() as p:
     pg.evaluate("__ullim.closePlayer()")
 
     # 설정: 안정성 줄 · 끊김 방지 스위치
-    pg.evaluate("__ullim.setTab('set')"); time.sleep(0.8)
+    pg.evaluate("__ullim.setTab('set'); __ullim.openSet('out')"); time.sleep(0.8)
     st = pg.evaluate("""(() => {
       const box = document.getElementById('outPath');
       const rows = [...document.querySelectorAll('#outGroup .srow')].map(r => r.querySelector('.tt').firstChild.textContent);

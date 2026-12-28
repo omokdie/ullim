@@ -1,15 +1,15 @@
 {
-  "version": "1.4.0",
-  "notes": "안드로이드 17 · One UI 9 기능(홈 화면 위젯, 빠른 설정 버튼, 수면 타이머 실시간 정보, 떠 있는 가사, 이어 듣기 등) · 재생 화면을 손가락으로 밀고 넘기는 부드러운 움직임 · 배터리를 덜 쓰는 그리기(휴대폰 · PC) · PC 미니 창 · 휴대폰의 밝은 화면 따라가기 · 알림이 '멈춤'으로 보이거나 재생 위치가 틀리던 것 고침",
+  "version": "1.5.0",
+  "notes": "다시 리퀴드 글라스로(앨범 색이 비치는 두꺼운 유리) · 그라데이션 강조색 다섯 가지 · 노래와 함께 부드럽게 흐르는 재생 바 · 알림창과 위젯의 재생 버튼도 울림 아이콘 · 곡이 끝나는 순간에 누른 멈춤이 무시되던 것 고침",
   "windows": {
-    "url": "https://github.com/omokdie/ullim/releases/download/v1.4.0/Ullim-Setup-1.4.0.exe",
-    "sha256": "c41976feeb07c5eb906b131ad19407720d73dc20b0b55c9adf45a4be1bbf4d41",
-    "size": 96462830
+    "url": "https://github.com/omokdie/ullim/releases/download/v1.5.0/Ullim-Setup-1.5.0.exe",
+    "sha256": "50927fff6eacb47d8e130c5b5240fb28312b66b98f4a32fc406681bed8fb4448",
+    "size": 96473785
   },
   "android": {
-    "url": "https://github.com/omokdie/ullim/releases/download/v1.4.0/Ullim-1.4.0.apk",
-    "sha256": "5ed1611136f7470ecd132cf761797495aaaf2c47bd20c40255f6b7291cc38a5d",
-    "size": 1235753,
-    "versionCode": 13
+    "url": "https://github.com/omokdie/ullim/releases/download/v1.5.0/Ullim-1.5.0.apk",
+    "sha256": "e7fb2778aa0866d76d59426f123ea4f1a5c8bd35282fa9ed566b9de333a05d3f",
+    "size": 1254348,
+    "versionCode": 14
   }
 }

@@ -153,6 +153,20 @@ const songFlow = async (p, i) => {
   return { frames: at.length, gap: Math.round(Math.max(...g)) };
 };
 songFlow.raw = [];
+/** 떠 있는 재생 알림: 7 = 시스템 플레이어, 9 = 울림 모양. 늘 하나만 떠 있어야 함 */
+const recs = () => sh('dumpsys notification --noredact').split('NotificationRecord(').slice(1).filter(b => /^\S+ pkg=/.test(b) && b.slice(0, 200).includes(`pkg=${PKG} `) && /\bid=[79]\b/.test(b.slice(0, 200)));
+const ids = l => [...new Set(l.map(b => b.match(/\bid=(\d)/)[1]))].join();
+const own = () => { const l = recs(); return ids(l) === '9' && /channel=playback_own\b/.test(l[0].slice(0, 500)); }, system = () => { const l = recs(); return ids(l) === '7' && /channel=playback\b/.test(l[0].slice(0, 500)); };
+/** 알림창 열고 닫기 · 울림 모양 알림의 단추 */
+const open = async () => { sh('cmd statusbar expand-notifications'); await sleep(3500); }, shut = async () => { sh('cmd statusbar collapse'); await sleep(1200); };
+const btn = id => ui().find(n => n.id === `${PKG}:id/${id}`);
+/** 재생 막대가 어디까지 찼는지 (px). line: 막대 한 줄의 색 [[r,g,b]…] — 오른쪽 끝(안 찬 색)에서 왼쪽으로 가며 찬 색의 반을 넘는 자리 */
+const filled = line => {
+  const n = line.length, z = line.slice(-Math.max(3, n >> 6)).reduce((a, c) => a.map((v, i) => v + c[i]), [0, 0, 0]).map(v => v / Math.max(3, n >> 6)), d = line.map(c => Math.hypot(c[0] - z[0], c[1] - z[1], c[2] - z[2]));
+  let x = n - 1; while (x > 0 && d[x] < 16) x--;
+  const half = d[Math.max(0, Math.round(x - n * 0.06))] / 2; while (x > 0 && d[x] < half) x--;
+  return x <= 0 ? 0 : x + (d[x] - half) / Math.max(1, d[x] - (d[x + 1] || 0));
+};
 /** 앱 · 화면 엔진(렌더러)이 무너진 기록 */
 const crashes = () => {
   let l = ''; try { l = adb('logcat', '-d', '-b', 'crash', '-v', 'raw'); } catch (e) { return ''; }
@@ -253,7 +267,7 @@ const T = {
     await c.p.ev('__ullim.closePlayer()'); await sleep(700);
     await c.p.ev("__ullim.go('fx')"); await sleep(700); shot('05-fx');
     await c.p.ev("__ullim.go('set')"); await sleep(900); shot('06-settings');
-    await c.p.ev("(() => { const g = [...document.querySelectorAll('.srow')].find(r => /수면 타이머/.test(r.textContent)); if (g) g.scrollIntoView({ block: 'center' }); })()"); await sleep(700); shot('07-settings-device');
+    await c.p.ev("__ullim.openSet('noti')"); await sleep(900); shot('07-settings-noti'); await c.p.ev('__ullim.back()'); await sleep(400);
   },
   /** 뒤에서도 이어지고 다음 곡으로 넘어가는지 (안드로이드 17 의 백그라운드 소리 규칙을 켠 채) · 미디어 단추 */
   async background(c) {
@@ -301,13 +315,9 @@ const T = {
   /** 재생 알림의 모양 (안드로이드 13+): 잠금을 푼 동안에는 앱이 그린 울림 모양, 화면이 꺼지거나 잠기면 시스템 플레이어. 처음 재생할 때 알림 권한을 물음 */
   async card(c) {
     await launch(); await c.p.ev('__ullim.closePlayer()'); if (await c.p.ev('__ullim.engine.deck.a.paused')) key('play');
-    // 재생 알림: 7 = 시스템 플레이어, 9 = 울림 모양. 늘 하나만 떠 있어야 함
-    const recs = () => sh('dumpsys notification --noredact').split('NotificationRecord(').slice(1).filter(b => /^\S+ pkg=/.test(b) && b.slice(0, 200).includes(`pkg=${PKG} `) && /\bid=[79]\b/.test(b.slice(0, 200)));
-    const ids = l => [...new Set(l.map(b => b.match(/\bid=(\d)/)[1]))].join(), rec = () => recs()[0] || '';
-    const own = () => { const l = recs(); return ids(l) === '9' && /channel=playback_own\b/.test(l[0].slice(0, 500)); }, system = () => { const l = recs(); return ids(l) === '7' && /channel=playback\b/.test(l[0].slice(0, 500)); };
+    const rec = () => recs()[0] || '';
     const why = () => ({ first: rec().slice(0, 900), all: sh('dumpsys notification --noredact').split('NotificationRecord(').slice(1).map(b => b.slice(0, 130)), head: sh('dumpsys notification --noredact').slice(0, 300),
       log: sh('logcat -d -b all').split('\n').filter(l => /Ullim|NotificationService|NotifService|NotificationManager|notification_(cancel|enqueue|canceled)|RemoteViews|InflationTask|NotifContentInflater|AndroidRuntime|Bad notification/i.test(l)).slice(-25) });
-    const btn = id => ui().find(n => n.id === `${PKG}:id/${id}`), open = async () => { sh('cmd statusbar expand-notifications'); await sleep(3500); }, shut = async () => { sh('cmd statusbar collapse'); await sleep(1200); };
     if (SDK < 33) { await home(); await open(); shot('25-shade-card'); await shut(); check('card_system_before_13', system(), rec().slice(0, 500)); return; }
     const is = (name, ok) => check(name, ok, ok ? '' : why());
     // 시스템 플레이어가 정말 보이는지: SystemUI 가 지금 곡의 제목을 쓰고 있음 (물결 막대가 움직이면 화면을 못 읽으므로 멈춘 채로)
@@ -344,6 +354,66 @@ const T = {
     await c.p.ev('void __ullim.playIndex(0)'); const yes = await until(ask, 12000, 900); shot('29-ask');
     if (check('card_asks_on_play', !!yes, front())) { is('card_system_until_allowed', system()); tap(yes); is('card_own_after_allow', await until(own, 9000, 600)); await sleep(1500); is('card_stays_after_allow', own()); }
     check('card_plays_on', await until(() => c.p.ev('!__ullim.engine.deck.a.paused'), 6000));
+  },
+  /** 재생 막대가 끊김 없이 흐르는지: 앱 안(보통 · 배터리 절약 모드) · 울림 모양 알림(다시 띄우지 않아도 곡과 같은 빠르기로) · 알림의 막대를 누르면 그 자리로 · 밀어서 치우면 다시 나오지 않음 */
+  async bar(c) {
+    const at = s => c.p.ev(`__ullim.engine.deck.a.currentTime = ${s}`), info = result.info.bar = {};
+    await launch(); await c.p.ev("__ullim.closePlayer(); __ullim.go('home'); __ullim.S.repeat = 'one'; void __ullim.playIndex(0)"); check('bar_song', await until(() => c.p.ev('!__ullim.engine.deck.a.paused && __ullim.engine.deck.a.currentTime > 1'), 15000));
+    // 앱 안의 막대: 한 걸음의 크기(화면 점) · 걸음 사이(ms). 시험 곡은 1분짜리라 1초에 16점쯤 흐름
+    const flows = () => c.p.ev(`new Promise(done => { const n = document.getElementById('pprogFill'), w = n.parentNode.getBoundingClientRect().width * devicePixelRatio, x = () => new DOMMatrix(n.style.transform).a * w, o = [[performance.now(), x()]], raw = [], a = __ullim.engine.deck.a;
+      let was = a.currentTime; const spy = setInterval(() => { if (a.currentTime !== was) { raw.push(a.currentTime - was); was = a.currentTime; } }, 4), m = new MutationObserver(() => o.push([performance.now(), x()])); m.observe(n, { attributes: true, attributeFilter: ['style'] });
+      setTimeout(() => { m.disconnect(); clearInterval(spy); const d = o.slice(1).map((v, i) => [v[0] - o[i][0], v[1] - o[i][1]]), mid = (l, q) => +[...l].sort((p, r) => p - r)[Math.floor((l.length - 1) * q)].toFixed(2), sec = (o[o.length - 1][0] - o[0][0]) / 1000;
+        done({ steps: +(d.length / sec).toFixed(1), step: mid(d.map(v => v[1]), .5), step95: mid(d.map(v => v[1]), .95), back: d.filter(v => v[1] < -.01).length, gap95: mid(d.map(v => v[0]), .95), pace: +((o[o.length - 1][1] - o[0][1]) / sec).toFixed(1), want: +(w / a.duration).toFixed(1), saving: UllimAndroid.powerSave(), engine: raw.length ? mid(raw, .5) : 0 }); }, 8000); })`);
+    await at(4); await sleep(3000); info.normal = await flows();
+    sh('dumpsys battery unplug'); sh('cmd power set-mode 1'); await sleep(2500); await at(4); await sleep(3000); info.saving = await flows();
+    for (const k of ['normal', 'saving']) check(`bar_flows_${k}`, info[k].saving === (k === 'saving') && info[k].back === 0 && info[k].steps > 12 && info[k].step95 < 2.2 && Math.abs(info[k].pace / info[k].want - 1) < .08, info[k]);
+    if (SDK >= 33) {
+      // 알림창에서: 배터리 절약 모드에서도 흐르는지부터
+      const posts = () => sh('logcat -d -b events -v epoch').split('\n').filter(l => /notification_enqueue/.test(l) && l.includes(`${PKG},9,`)).map(l => +l.trim().split(/\s+/)[0] * 1000);
+      const now = () => +sh('date +%s%N') / 1e6, song = () => c.p.ev('[Date.now(), __ullim.engine.deck.a.currentTime, __ullim.engine.deck.a.duration]');
+      const grab = box => { const t0 = now(), b = execFileSync('adb', ['exec-out', 'screencap'], { maxBuffer: 64e6, timeout: 60000 }), w = b.readUInt32LE(0), h = b.readUInt32LE(4), head = b.length - w * h * 4, y = Math.round(box.y); return { t: (t0 + now()) / 2, x: filled(Array.from({ length: box.w }, (_, i) => { const o = head + (y * w + Math.round(box.x - box.w / 2) + i) * 4; return [b[o], b[o + 1], b[o + 2]]; })) / box.w }; };
+      /** 알림창에 보이는 막대를 여러 번 찍어 곡의 자리와 견줌 */
+      const follow = async (box, n = 7) => { const l = []; for (let k = 0; k < n; k++) { l.push(grab(box)); await sleep(500); } const s = await song(); return l.map(v => [+v.x.toFixed(4), +((s[1] - (s[0] - v.t) / 1000) / s[2]).toFixed(4)]); };
+      const near = l => l.every(v => Math.abs(v[0] - v[1]) < .03) && l[l.length - 1][0] - l[0][0] > .04;
+      await home(); key('pause'); await sleep(1500); await open(); const box = await until(() => btn('n_line'), 9000, 900);
+      if (check('bar_in_card', !!box && box.w > 200, ui().map(n => n.id || n.text).filter(Boolean).slice(0, 40))) {
+        info.box = [box.x, box.y, box.w, box.h].map(Math.round); await at(9); await sleep(1500); info.rest = [+grab(box).x.toFixed(4), +(9 / 60).toFixed(4)]; check('bar_card_rest', Math.abs(info.rest[0] - info.rest[1]) < .012, info.rest); shot('32-bar-paused');
+        key('play'); await sleep(2500); info.card_saving = await follow(box); check('bar_card_flows_saving', near(info.card_saving), info.card_saving);
+        sh('cmd power set-mode 0'); await sleep(1500); await at(6); await sleep(2500);
+        // 영상으로: 장면마다 끝이 얼마씩 가는지
+        const t0 = now(); sh('rm -f /sdcard/bar.mp4; screenrecord --time-limit 7 --bit-rate 16000000 /sdcard/bar.mp4'); const t1 = now(); shot('33-bar-card');
+        try {
+          adb('pull', '/sdcard/bar.mp4', `${OUT}/bar.mp4`);
+          const x0 = Math.round(box.x - box.w / 2), run = (cmd, ...a) => execFileSync(cmd, a, { maxBuffer: 512e6, timeout: 60000 });
+          const raw = run('ffmpeg', '-loglevel', 'error', '-i', `${OUT}/bar.mp4`, '-vf', `crop=${box.w & ~1}:2:${x0}:${Math.round(box.y) - 1}`, '-fps_mode', 'passthrough', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'), w = box.w & ~1, size = w * 2 * 3;
+          const ts = String(run('ffprobe', '-v', 'error', '-select_streams', 'v', '-show_entries', 'frame=pts_time', '-of', 'csv=p=0', `${OUT}/bar.mp4`)).trim().split('\n').map(parseFloat);
+          const xs = Array.from({ length: Math.floor(raw.length / size) }, (_, f) => filled(Array.from({ length: w }, (_, i) => { const o = f * size + i * 3; return [raw[o], raw[o + 1], raw[o + 2]]; })));
+          const d = xs.slice(1).map((v, i) => [ts[i + 1] - ts[i], v - xs[i]]), sec = ts[xs.length - 1] - ts[0], p = posts().filter(t => t > t0 && t < t1).length;
+          info.video = { frames: xs.length, sec: +sec.toFixed(1), px: +(xs[xs.length - 1] - xs[0]).toFixed(1), want: +(box.w / 60 * sec).toFixed(1), most: +Math.max(...d.map(v => v[1])).toFixed(1), back: +Math.min(...d.map(v => v[1])).toFixed(1), posts: p, xs: xs.filter((_, i) => i % 6 === 0).map(v => +v.toFixed(1)).join(' ') };
+          check('bar_card_smooth', info.video.frames > 40 && Math.abs(info.video.px / info.video.want - 1) < .12 && info.video.most < box.w * .03 && info.video.back > -box.w * .012, info.video);
+        } catch (e) { console.log('    (영상으로 못 봄)', String(e.message).slice(0, 300)); }
+        await at(8); await sleep(1500); info.card = await follow(box, 12); check('bar_card_flows', near(info.card), info.card);
+        // 누르면 그 자리로 (스무 칸 가운데 열여섯째의 가운데 = 77.5%)
+        await at(5); await sleep(2500); sh(`input tap ${Math.round(box.x - box.w / 2 + box.w * .775)} ${Math.round(box.y)}`); await sleep(1200); const q = await song(); info.seek = q[1]; check('bar_card_seeks', q[1] > 45 && q[1] < 50, q); shot('34-bar-seek');
+        // 접은 알림에서도
+        await at(3); key('pause'); await sleep(2000); const fold = ui().filter(n => n.id === 'android:id/expand_button').find(n => Math.abs(n.y - box.y) < box.w); if (fold) { tap(fold); await sleep(2500); }
+        const small = btn('n_line'); if (small && Math.abs(small.y - box.y) > 8) { key('play'); await sleep(2000); info.small = await follow(small, 5); check('bar_small_flows', near(info.small), info.small); shot('35-bar-small'); } else { console.log('    (접은 알림을 못 봄)', !!fold, small && [small.y, box.y]); key('play'); await sleep(1500); }
+        // 밀어서 치움 (14+): 재생 중에는 다시 나오지 않다가 곡이 바뀌면 나옴
+        if (SDK >= 34) {
+          await at(3); await sleep(800); const y = Math.round((small || box).y) - 60; sh(`input swipe ${Math.round(box.x - box.w * .3)} ${y} ${Math.round(box.x + box.w * .75)} ${y} 160`);
+          const off = await until(() => !recs().length, 6000, 500); info.swiped = off; if (!check('bar_card_swipes_away', off, recs().map(b => b.slice(0, 300)))) shot('36-bar-swipe');
+          else { await sleep(9000); check('bar_card_stays_away', !recs().length && await c.p.ev('!__ullim.engine.deck.a.paused'), recs().map(b => b.slice(0, 300))); key('next'); check('bar_card_comes_back', await until(own, 8000, 600), ids(recs())); }
+        }
+        await shut(); if (!await until(own, 4000, 500)) key('next');
+        // 알림창이 닫혀 있을 때 얼마나 자주 다시 띄우고, 그 값이 얼마인지 (시스템 화면의 CPU 까지)
+        const sysui = () => { const f = sh(`cat /proc/${sh('pidof com.android.systemui').trim().split(' ')[0]}/stat`), v = f.slice(f.lastIndexOf(')') + 2).split(' '); return (+v[11] + +v[12]) * 10; };
+        const idle = async ms => { const t = now(), a = [cpu(), sysui()]; await sleep(ms); const b = [cpu(), sysui()], s = (now() - t) / 1000; return { posts: posts().filter(v => v > t).length, app: +((b[0] - a[0]) / 10 / s).toFixed(1), systemui: +((b[1] - a[1]) / 10 / s).toFixed(1), sec: +s.toFixed(1) }; };
+        await at(2); await sleep(11000); info.closed = await idle(16000); check('bar_posts_seldom', info.closed.posts >= 2 && info.closed.posts <= 5, info.closed);
+        await launch(); await at(2); await sleep(3000); info.inApp = await idle(20000); check('bar_posts_in_app', info.inApp.posts <= 2, info.inApp);
+        const t2 = now(); await open(); await sleep(500); check('bar_fresh_when_opened', posts().some(v => v > t2 && v < t2 + 2500), posts().slice(-4).map(v => Math.round(v - t2))); await shut();
+      } else await shut();
+    }
+    sh('cmd power set-mode 0'); sh('dumpsys battery reset'); await c.p.ev("__ullim.S.repeat = 'all'"); if (!await c.p.ev('__ullim.engine.deck.a.paused')) key('play');
   },
   /** 빠른 설정 버튼 */
   async tiles(c) {
@@ -528,7 +598,11 @@ for (const k of ONLY.length ? ['boot', ...ONLY.filter(x => x !== 'boot')] : Obje
   if (no) {
     shot('anr-' + k); console.log(no.replace(/^/gm, '   | '));
     if (!/HardwareRenderer\.n(SyncAndDrawFrame|SetStopped|Pause)/.test(no)) check(k + '_no_anr', false); else console.log('   (그리기를 기다리다 늦음 — 가상 기기 탓)');
-    const go = ui().find(n => /^(대기|Wait)$/.test(n.text)); if (go) { tap(go); await sleep(1500); }
+    for (let i = 0, hit = false; i < 5; i++) {        // [대기]를 눌러 창을 치움. 남아 있으면 다음 부분의 누르기가 [앱 닫기]에 맞아 앱이 꺼짐 → 정말 사라졌는지까지
+      const go = ui().find(n => /^(대기|Wait)$/.test(n.text));
+      if (go) { tap(go); hit = true; } else if (hit || i) break;
+      await sleep(1500);
+    }
   }
   if (ctx.p && ctx.p.errs.length) { check(k + '_no_js_errors', false, ctx.p.errs.slice(0, 3)); ctx.p.errs = []; }
   console.log(`   ${((Date.now() - t) / 1000).toFixed(0)}s`);

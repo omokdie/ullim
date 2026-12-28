@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 재생 알림의 재생 막대에서 스스로 흐르는 조각: 40초 동안 왼쪽에서 오른쪽으로 고르게 자라며 앞 끝은 옅게 번짐.
+     얼마나 넓은 자리에 놓을지(= 40초 동안 흐를 곡의 길이)는 PlaybackService.line 이 정함. 늘 도는 막대(indeterminate ProgressBar)의 그림이라 알림창에 보이는 동안 시스템이 저절로 움직여 줌 -->
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt">
+    <aapt:attr name="android:drawable">
+        <vector android:width="100dp" android:height="4dp" android:viewportWidth="100" android:viewportHeight="4">
+            <group android:name="run" android:translateX="-96">
+                <path android:pathData="M0,0h100v4h-100z">
+                    <aapt:attr name="android:fillColor">
+                        <gradient android:type="linear" android:startX="0" android:startY="0" android:endX="100" android:endY="0">
+                            <item android:offset="0" android:color="#FFFFFFFF" />
+                            <item android:offset="0.96" android:color="#FFFFFFFF" />
+                            <item android:offset="1" android:color="#00FFFFFF" />
+                        </gradient>
+                    </aapt:attr>
+                </path>
+            </group>
+        </vector>
+    </aapt:attr>
+    <target android:name="run">
+        <aapt:attr name="android:animation">
+            <objectAnimator android:propertyName="translateX" android:valueType="floatType" android:valueFrom="-96" android:valueTo="0" android:duration="40000" android:interpolator="@android:anim/linear_interpolator" />
+        </aapt:attr>
+    </target>
+</animated-vector>
