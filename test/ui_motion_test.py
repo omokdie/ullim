@@ -484,23 +484,24 @@ DRAWS = """ms => new Promise(done => { const C = CanvasRenderingContext2D.protot
 
 
 def listening(b):
-    """듣는 동안의 그리기: 막대는 네모로만(경로는 그래픽 장치에서 몇 배 비쌈), 물결은 CPU 캔버스에, 휴대폰에서 다음 트랙 · 가사를 보는 동안은 물결도 막대도 쉼. PC 의 화면 바꾸기는 옛 화면이 흐려지며"""
+    """듣는 동안의 그리기: 물결은 CPU 캔버스에, 휴대폰에서 다음 트랙 · 가사를 보는 동안은 쉼. PC 왼쪽 메뉴의 막대는 네모로만(경로는 그래픽 장치에서 몇 배 비쌈), 화면 바꾸기는 옛 화면이 흐려지며"""
     pg, cdp = page(b, 412, 915)
     ev = pg.evaluate
     ev("__ullim.S.repeat = 'one'; __ullim.openPlayer()"); settle(pg); time.sleep(.6)
-    r = ev(DRAWS, 1000); v, w = r.get('pViz', {}), r.get('pWave', {})
-    check('bars_and_wave_draw', 20 <= v.get('clearRect', 0) <= 36 and 20 <= w.get('clearRect', 0) <= 36, r)
-    check('bars_are_plain_rects', v.get('fillRect', 0) > 300 and not v.get('fill') and not v.get('stroke'), v)
+    r = ev(DRAWS, 1000); w = r.get('pWave', {})
+    check('wave_draws', 20 <= w.get('clearRect', 0) <= 36 and set(r) <= {'pWave'}, r)                                   # 앨범 그림 위의 막대 파형은 1.5.1 에서 없앰
     check('wave_on_cpu', ev("document.getElementById('pWave').getContext('2d').getContextAttributes().willReadFrequently") is True)
     for tab in ('queue', 'lyr'):
         ev(f"__ullim.engine.deck.a.playbackRate = .25; __ullim.setPlayerTab('{tab}')"); time.sleep(1.6); r = ev(DRAWS, 1000)      # 24초짜리 시험 곡을 1분 36초짜리처럼
-        check(f'{tab}_wave_rests', 5 <= r.get('pWave', {}).get('clearRect', 0) <= 12 and not r.get('pViz'), r)       # 물결은 쉬고 노래가 흐르는 걸음(반 점씩, js/flow.js)만
+        check(f'{tab}_wave_rests', 10 <= r.get('pWave', {}).get('clearRect', 0) <= 20, r)       # 물결은 쉬고 노래가 흐르는 걸음(화면 점의 4분의 1씩, js/flow.js)만
         ev('__ullim.engine.deck.a.playbackRate = 1')
-        ev('__ullim.setPlayerTab(null)'); time.sleep(.5); r = ev(DRAWS, 500); check(f'{tab}_wave_back', r.get('pWave', {}).get('clearRect', 0) >= 9 and r.get('pViz', {}).get('clearRect', 0) >= 9, r)
+        ev('__ullim.setPlayerTab(null)'); time.sleep(.5); r = ev(DRAWS, 500); check(f'{tab}_wave_back', r.get('pWave', {}).get('clearRect', 0) >= 11, r)
     check('listening_no_errors', not pg.errs, pg.errs[:3])
     pg.context.close()
     pg, cdp = page(b, 1280, 800, phone=False)
     ev = pg.evaluate
+    time.sleep(.6); v = ev(DRAWS, 1000).get('viz', {})
+    check('side_bars_are_plain_rects', 20 <= v.get('clearRect', 0) <= 36 and v.get('fillRect', 0) > 300 and not v.get('fill') and not v.get('stroke'), v)
     for a, z in (('home', 'fx'), ('fx', 'lyr'), ('lyr', 'home'), ('home', 'list')):
         ev(f"__ullim.go('{a}')"); time.sleep(.45)
         r = ev("""([a, z]) => { const id = v => document.getElementById('view' + v[0].toUpperCase() + v.slice(1)), box = n => { const b = n.getBoundingClientRect(); return [b.left, b.top, b.width].map(Math.round); }, o = id(a), was = box(o); __ullim.go(z);
@@ -579,7 +580,9 @@ def quiet(b):
 def glass_look(b):
     """리퀴드 글라스: 떠 있는 막대는 뒤가 비치고(흐림 · PC 는 굴절), 놓인 판에는 빛과 테두리, 뒤에는 앨범의 세 가지 빛. 끄면 흐림이 하나도 없음"""
     blur = "id => getComputedStyle(document.getElementById(id)).backdropFilter"
-    plate = """s => { const n = [...document.querySelectorAll(s)].find(x => x.offsetWidth); if (!n) return null; const c = getComputedStyle(n); return [c.backgroundImage, c.boxShadow]; }"""
+    plate = """s => { const n = [...document.querySelectorAll(s)].find(x => x.offsetWidth); if (!n) return null; const c = getComputedStyle(n); return [c.backgroundImage, c.boxShadow + ' ' + getComputedStyle(n, '::before').backgroundImage]; }"""
+    lit = lambda r: r and 'gradient' in r[0] and ('inset' in r[1] or 'gradient' in r[1])                                       # 판의 빛 + 가장자리의 빛(그림자로, 또는 둘러 그린 테두리로)
+    vars_ = "s => { const c = getComputedStyle(document.querySelector(s)); return ['--gl', '--gl-rim', '--gl-in', '--gl-drop', '--pill', '--gem', '--knob-on', '--groove-sh', '--field', '--bead'].map(k => c.getPropertyValue(k)); }"
     for phone, w, h, bars in ((True, 412, 915, ('pbarGlass', 'bnavGlass')), (False, 1280, 800, ('pbarGlass',))):
         pg, cdp = page(b, w, h, phone=phone)
         ev = pg.evaluate
@@ -590,8 +593,11 @@ def glass_look(b):
             lights = ev("['--amb', '--amb-b', '--amb-c'].map(k => document.documentElement.style.getPropertyValue(k))")
             check(f'{k}_{theme}_three_lights', all(lights) and len(set(lights)) == 3, lights)
             for sel in ('.gchip', '.shead .more') if phone else ('.gchip', '.side', '.shead .more'):
-                r = ev(plate, sel); check(f'{k}_{theme}_{sel}', r is None or ('gradient' in r[0] and 'inset' in r[1]), r)
-            ev("__ullim.openSet('look')"); time.sleep(.4); r = ev(plate, '.sgroup .gc'); check(f'{k}_{theme}_plate', r and 'gradient' in r[0] and 'inset' in r[1], r)
+                r = ev(plate, sel); check(f'{k}_{theme}_{sel}', r is None or lit(r), r)
+            ev("__ullim.openSet('look')"); time.sleep(.4); r = ev(plate, '.sgroup .gc'); check(f'{k}_{theme}_plate', lit(r), r)
+            # 유리 효과의 세기는 재생 화면 밖에서만 달라짐 (재생 화면은 늘 또렷한 유리)
+            soft = [ev(vars_, x) for x in (':root', '.player')]; ev("__ullim.S.glass = 'rich'; __ullim.setGlassMode()"); rich = [ev(vars_, x) for x in (':root', '.player')]; ev("__ullim.S.glass = 'auto'; __ullim.setGlassMode()")
+            check(f'{k}_{theme}_player_same', soft[1] == rich[1] == rich[0], [a for a in zip(soft[1], rich[1], rich[0]) if len(set(a)) > 1]); check(f'{k}_{theme}_pages_calmer', sum(a != b for a, b in zip(soft[0], rich[0])) >= 8, list(zip(soft[0], rich[0])))
         if not phone: check('pc_bends', 'url(' in ev(blur, 'pbarGlass'), ev(blur, 'pbarGlass'))       # '풍부하게': 가장자리 굴절
         # 재생 화면을 연 채 밝고 어두움이 바뀌면 배경의 빛도 곧바로 그 밝기로 (곡이 바뀔 때까지 옛 밝기로 남아 글자가 묻히던 것). 곡이 막 바뀌어 홈의 빛을 미뤄 둔 때에도
         top = "(() => { const n = [...document.querySelectorAll('#plBg i')].sort((a, b) => b.style.zIndex - a.style.zIndex)[0]; return ['--c', '--c2', '--c3'].map(k => n.style.getPropertyValue(k)); })()"
@@ -636,7 +642,7 @@ def accents(b):
 
 def flowing(b):
     """재생 막대: 노래와 함께 고르게 흐름(한 걸음이 반 점쯤), 누르면 미끄러져 가고, 멈추면 바로 섬, 끄는 동안은 손가락을 따름"""
-    trace = """([id, ms, js]) => new Promise(done => { const n = document.getElementById(id), w = n.parentNode.getBoundingClientRect().width, at = () => new DOMMatrix(getComputedStyle(n).transform).a * w, o = [], t0 = performance.now(); if (js) eval(js);
+    trace = """([id, ms, js]) => new Promise(done => { const n = document.getElementById(id), w = n.parentNode.getBoundingClientRect().width, at = () => { const m = new DOMMatrix(getComputedStyle(n).transform); return m.a * w + m.m41; }, o = [], t0 = performance.now(); if (js) eval(js);
         const f = () => { const t = performance.now() - t0; o.push([t, at()]); t < ms ? requestAnimationFrame(f) : done({ w, o }); }; f(); })"""
     for phone, w, h, bar in ((False, 1280, 800, 'seekFill'), (True, 412, 915, 'pprogFill')):
         pg, cdp = page(b, w, h, phone=phone)

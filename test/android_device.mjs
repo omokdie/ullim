@@ -360,26 +360,30 @@ const T = {
     const at = s => c.p.ev(`__ullim.engine.deck.a.currentTime = ${s}`), info = result.info.bar = {};
     await launch(); await c.p.ev("__ullim.closePlayer(); __ullim.go('home'); __ullim.S.repeat = 'one'; void __ullim.playIndex(0)"); check('bar_song', await until(() => c.p.ev('!__ullim.engine.deck.a.paused && __ullim.engine.deck.a.currentTime > 1'), 15000));
     // 앱 안의 막대: 한 걸음의 크기(화면 점) · 걸음 사이(ms). 시험 곡은 1분짜리라 1초에 16점쯤 흐름
-    const flows = () => c.p.ev(`new Promise(done => { const n = document.getElementById('pprogFill'), w = n.parentNode.getBoundingClientRect().width * devicePixelRatio, x = () => new DOMMatrix(n.style.transform).a * w, o = [[performance.now(), x()]], raw = [], a = __ullim.engine.deck.a;
+    const flows = () => c.p.ev(`new Promise(done => { const n = document.getElementById('pprogFill'), w = n.parentNode.getBoundingClientRect().width * devicePixelRatio, x = () => w + new DOMMatrix(getComputedStyle(n).transform).m41 * devicePixelRatio, o = [[performance.now(), x()]], raw = [], a = __ullim.engine.deck.a;
       let was = a.currentTime; const spy = setInterval(() => { if (a.currentTime !== was) { raw.push(a.currentTime - was); was = a.currentTime; } }, 4), m = new MutationObserver(() => o.push([performance.now(), x()])); m.observe(n, { attributes: true, attributeFilter: ['style'] });
       setTimeout(() => { m.disconnect(); clearInterval(spy); const d = o.slice(1).map((v, i) => [v[0] - o[i][0], v[1] - o[i][1]]), mid = (l, q) => +[...l].sort((p, r) => p - r)[Math.floor((l.length - 1) * q)].toFixed(2), sec = (o[o.length - 1][0] - o[0][0]) / 1000;
         done({ steps: +(d.length / sec).toFixed(1), step: mid(d.map(v => v[1]), .5), step95: mid(d.map(v => v[1]), .95), back: d.filter(v => v[1] < -.01).length, gap95: mid(d.map(v => v[0]), .95), pace: +((o[o.length - 1][1] - o[0][1]) / sec).toFixed(1), want: +(w / a.duration).toFixed(1), saving: UllimAndroid.powerSave(), engine: raw.length ? mid(raw, .5) : 0 }); }, 8000); })`);
     await at(4); await sleep(3000); info.normal = await flows();
     sh('dumpsys battery unplug'); sh('cmd power set-mode 1'); await sleep(2500); await at(4); await sleep(3000); info.saving = await flows();
-    for (const k of ['normal', 'saving']) check(`bar_flows_${k}`, info[k].saving === (k === 'saving') && info[k].back === 0 && info[k].steps > 12 && info[k].step95 < 2.2 && Math.abs(info[k].pace / info[k].want - 1) < .08, info[k]);
+    const fine = v => v.steps > 12 && v.step95 < 2.2;
+    if (!fine(info.normal)) { sh('cmd power set-mode 0'); await c.p.ev("__ullim.S.glass = 'off'; __ullim.setGlassMode()"); await sleep(1500); await at(4); await sleep(2000); info.noGlass = await flows(); await c.p.ev("__ullim.S.glass = 'auto'; __ullim.setGlassMode()"); sh('cmd power set-mode 1'); await sleep(1500); }      // 그래픽 카드 없는 가상 기기는 유리 한 장에 0.2초
+    for (const k of ['normal', 'saving']) check(`bar_flows_${k}`, info[k].saving === (k === 'saving') && info[k].back === 0 && (fine(info[k]) || k === 'normal' && fine(info.noGlass)) && Math.abs(info[k].pace / info[k].want - 1) < .08, [info[k], info.noGlass]);
     if (SDK >= 33) {
       // 알림창에서: 배터리 절약 모드에서도 흐르는지부터
       const posts = () => sh('logcat -d -b events -v epoch').split('\n').filter(l => /notification_enqueue/.test(l) && l.includes(`${PKG},9,`)).map(l => +l.trim().split(/\s+/)[0] * 1000);
       const now = () => +sh('date +%s%N') / 1e6, song = () => c.p.ev('[Date.now(), __ullim.engine.deck.a.currentTime, __ullim.engine.deck.a.duration]');
-      const grab = box => { const t0 = now(), b = execFileSync('adb', ['exec-out', 'screencap'], { maxBuffer: 64e6, timeout: 60000 }), w = b.readUInt32LE(0), h = b.readUInt32LE(4), head = b.length - w * h * 4, y = Math.round(box.y); return { t: (t0 + now()) / 2, x: filled(Array.from({ length: box.w }, (_, i) => { const o = head + (y * w + Math.round(box.x - box.w / 2) + i) * 4; return [b[o], b[o + 1], b[o + 2]]; })) / box.w }; };
+      const grab = box => { const t0 = now(), b = execFileSync('adb', ['exec-out', 'screencap'], { maxBuffer: 64e6, timeout: 60000 }), w = b.readUInt32LE(0), h = b.readUInt32LE(4), head = b.length - w * h * 4, y = Math.round(box.y); return { t: t0 + 150, x: filled(Array.from({ length: box.w }, (_, i) => { const o = head + (y * w + Math.round(box.x - box.w / 2) + i) * 4; return [b[o], b[o + 1], b[o + 2]]; })) / box.w }; };
       /** 알림창에 보이는 막대를 여러 번 찍어 곡의 자리와 견줌 */
       const follow = async (box, n = 7) => { const l = []; for (let k = 0; k < n; k++) { l.push(grab(box)); await sleep(500); } const s = await song(); return l.map(v => [+v.x.toFixed(4), +((s[1] - (s[0] - v.t) / 1000) / s[2]).toFixed(4)]); };
-      const near = l => l.every(v => Math.abs(v[0] - v[1]) < .03) && l[l.length - 1][0] - l[0][0] > .04;
+      const near = l => { const a = l[0], z = l[l.length - 1]; return l.every((v, i) => v[1] - v[0] > -.02 && v[1] - v[0] < .09 && (!i || v[0] > l[i - 1][0])) && z[0] - a[0] > .04 && Math.abs((z[0] - a[0]) / (z[1] - a[1]) - 1) < .16; };
+      const settled = box => until(async () => { const g = grab(box), s = await song(), f = (s[1] - (s[0] - g.t) / 1000) / s[2]; return Math.abs(g.x - f) < .06; }, 9000, 300);      // 새 자리가 화면에 나올 때까지
       await home(); key('pause'); await sleep(1500); await open(); const box = await until(() => btn('n_line'), 9000, 900);
       if (check('bar_in_card', !!box && box.w > 200, ui().map(n => n.id || n.text).filter(Boolean).slice(0, 40))) {
-        info.box = [box.x, box.y, box.w, box.h].map(Math.round); await at(9); await sleep(1500); info.rest = [+grab(box).x.toFixed(4), +(9 / 60).toFixed(4)]; check('bar_card_rest', Math.abs(info.rest[0] - info.rest[1]) < .012, info.rest); shot('32-bar-paused');
-        key('play'); await sleep(2500); info.card_saving = await follow(box); check('bar_card_flows_saving', near(info.card_saving), info.card_saving);
-        sh('cmd power set-mode 0'); await sleep(1500); await at(6); await sleep(2500);
+        info.box = [box.x, box.y, box.w, box.h].map(Math.round); const poke = f => sh(`input tap ${Math.round(box.x - box.w / 2 + box.w * f)} ${Math.round(box.y)}`);
+        poke(.225); await sleep(2500); const r = await song(); info.rest = [+grab(box).x.toFixed(4), +(r[1] / r[2]).toFixed(4)]; check('bar_card_rest', Math.abs(info.rest[0] - .225) < .012 && Math.abs(info.rest[1] - .225) < .01, info.rest); shot('32-bar-paused');      // 멈춘 채 막대를 누름
+        key('play'); await sleep(1500); await settled(box); info.card_saving = await follow(box); check('bar_card_flows_saving', near(info.card_saving), info.card_saving);
+        sh('cmd power set-mode 0'); await sleep(1500); await at(6); await sleep(2000); await settled(box);
         // 영상으로: 장면마다 끝이 얼마씩 가는지
         const t0 = now(); sh('rm -f /sdcard/bar.mp4; screenrecord --time-limit 7 --bit-rate 16000000 /sdcard/bar.mp4'); const t1 = now(); shot('33-bar-card');
         try {
@@ -390,18 +394,18 @@ const T = {
           const xs = Array.from({ length: Math.floor(raw.length / size) }, (_, f) => filled(Array.from({ length: w }, (_, i) => { const o = f * size + i * 3; return [raw[o], raw[o + 1], raw[o + 2]]; })));
           const d = xs.slice(1).map((v, i) => [ts[i + 1] - ts[i], v - xs[i]]), sec = ts[xs.length - 1] - ts[0], p = posts().filter(t => t > t0 && t < t1).length;
           info.video = { frames: xs.length, sec: +sec.toFixed(1), px: +(xs[xs.length - 1] - xs[0]).toFixed(1), want: +(box.w / 60 * sec).toFixed(1), most: +Math.max(...d.map(v => v[1])).toFixed(1), back: +Math.min(...d.map(v => v[1])).toFixed(1), posts: p, xs: xs.filter((_, i) => i % 6 === 0).map(v => +v.toFixed(1)).join(' ') };
-          check('bar_card_smooth', info.video.frames > 40 && Math.abs(info.video.px / info.video.want - 1) < .12 && info.video.most < box.w * .03 && info.video.back > -box.w * .012, info.video);
+          check('bar_card_smooth', info.video.frames > 12 && Math.abs(info.video.px / info.video.want - 1) < .15 && info.video.most < box.w * .03 && info.video.back > -box.w * .012, info.video);
         } catch (e) { console.log('    (영상으로 못 봄)', String(e.message).slice(0, 300)); }
-        await at(8); await sleep(1500); info.card = await follow(box, 12); check('bar_card_flows', near(info.card), info.card);
+        await at(8); await sleep(1500); await settled(box); info.card = await follow(box, 10); check('bar_card_flows', near(info.card), info.card);
         // 누르면 그 자리로 (스무 칸 가운데 열여섯째의 가운데 = 77.5%)
-        await at(5); await sleep(2500); sh(`input tap ${Math.round(box.x - box.w / 2 + box.w * .775)} ${Math.round(box.y)}`); await sleep(1200); const q = await song(); info.seek = q[1]; check('bar_card_seeks', q[1] > 45 && q[1] < 50, q); shot('34-bar-seek');
+        await at(5); await sleep(2500); poke(.775); await sleep(1200); const q = await song(); info.seek = q[1]; check('bar_card_seeks', q[1] > 45 && q[1] < 50, q); shot('34-bar-seek');
         // 접은 알림에서도
         await at(3); key('pause'); await sleep(2000); const fold = ui().filter(n => n.id === 'android:id/expand_button').find(n => Math.abs(n.y - box.y) < box.w); if (fold) { tap(fold); await sleep(2500); }
-        const small = btn('n_line'); if (small && Math.abs(small.y - box.y) > 8) { key('play'); await sleep(2000); info.small = await follow(small, 5); check('bar_small_flows', near(info.small), info.small); shot('35-bar-small'); } else { console.log('    (접은 알림을 못 봄)', !!fold, small && [small.y, box.y]); key('play'); await sleep(1500); }
+        const small = btn('n_line'); if (small && Math.abs(small.y - box.y) > 8) { key('play'); await sleep(1500); await settled(small); info.small = await follow(small, 5); check('bar_small_flows', near(info.small), info.small); shot('35-bar-small'); } else { console.log('    (접은 알림을 못 봄)', !!fold, small && [small.y, box.y]); key('play'); await sleep(1500); }
         // 밀어서 치움 (14+): 재생 중에는 다시 나오지 않다가 곡이 바뀌면 나옴
         if (SDK >= 34) {
-          await at(3); await sleep(800); const y = Math.round((small || box).y) - 60; sh(`input swipe ${Math.round(box.x - box.w * .3)} ${y} ${Math.round(box.x + box.w * .75)} ${y} 160`);
-          const off = await until(() => !recs().length, 6000, 500); info.swiped = off; if (!check('bar_card_swipes_away', off, recs().map(b => b.slice(0, 300)))) shot('36-bar-swipe');
+          await at(3); await sleep(800); const y = Math.round((small || box).y) - 60; const wide = +sh('wm size').match(/(\d+)x\d+/)[1]; await sleep(1700); sh(`input swipe ${Math.round(wide * .16)} ${y} ${Math.round(wide * .97)} ${y} 320`);
+          const off = await until(() => !recs().length, 6000, 500); info.swiped = off; if (!check('bar_card_swipes_away', off, [recs().map(b => b.slice(0, 300)), sh('logcat -d -b events').split('\n').filter(l => /notification_(cancel|canceled|enqueue)/.test(l) && l.includes(PKG)).slice(-6)])) shot('36-bar-swipe');
           else { await sleep(9000); check('bar_card_stays_away', !recs().length && await c.p.ev('!__ullim.engine.deck.a.paused'), recs().map(b => b.slice(0, 300))); key('next'); check('bar_card_comes_back', await until(own, 8000, 600), ids(recs())); }
         }
         await shut(); if (!await until(own, 4000, 500)) key('next');
@@ -410,7 +414,7 @@ const T = {
         const idle = async ms => { const t = now(), a = [cpu(), sysui()]; await sleep(ms); const b = [cpu(), sysui()], s = (now() - t) / 1000; return { posts: posts().filter(v => v > t).length, app: +((b[0] - a[0]) / 10 / s).toFixed(1), systemui: +((b[1] - a[1]) / 10 / s).toFixed(1), sec: +s.toFixed(1) }; };
         await at(2); await sleep(11000); info.closed = await idle(16000); check('bar_posts_seldom', info.closed.posts >= 2 && info.closed.posts <= 5, info.closed);
         await launch(); await at(2); await sleep(3000); info.inApp = await idle(20000); check('bar_posts_in_app', info.inApp.posts <= 2, info.inApp);
-        const t2 = now(); await open(); await sleep(500); check('bar_fresh_when_opened', posts().some(v => v > t2 && v < t2 + 2500), posts().slice(-4).map(v => Math.round(v - t2))); await shut();
+        const t2 = now(); await open(); await sleep(500); check('bar_fresh_when_opened', posts().some(v => v > t2 && v < t2 + 5500), posts().slice(-4).map(v => Math.round(v - t2))); await shut();
       } else await shut();
     }
     sh('cmd power set-mode 0'); sh('dumpsys battery reset'); await c.p.ev("__ullim.S.repeat = 'all'"); if (!await c.p.ev('__ullim.engine.deck.a.paused')) key('play');

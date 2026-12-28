@@ -17,7 +17,7 @@ import { thumb, peek, setSource as setThumbSource, setTagSink, forgetPending, fa
 import { autoSync, saveAnchors, applyAnchors } from './autosync.js';
 import { guessQuery, findOnline, searchList, fromRecord, cacheGet, cachePut, cacheDrop, toLyrics, decodeText, loadOverrides, communityFor, getById, sendFeedback, flushFeedback, REPO, LookupError, cacheShrink } from './lyrics.js';
 
-const VERSION = '1.5.0';
+const VERSION = '1.5.1';
 const $ = id => document.getElementById(id);
 const app = $('app');
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -499,7 +499,7 @@ function next() { if (P.index < 0) adoptShown(); P.dir = 1; const n = nextIndex(
 function prev() {
   if (P.index < 0) adoptShown();   // 아직 아무 곡도 안 틀었으면 보고 있는 플레이리스트에서
   const a = engine.deck.a;
-  if (P.index >= 0 && a.currentTime > 3) { endCrossfade(); a.currentTime = 0; return; }
+  if (P.index >= 0 && a.currentTime > 3) { endCrossfade(); a.currentTime = 0; seekShown(); return; }      // 멈춘 채 뒤에 있으면 'seeked' 가 다시 재생할 때에야 옴 → 바로 알림
   P.dir = -1; const n = prevIndex(); if (n != null) playIndex(n);
 }
 function stop() { endCrossfade(); selfPause(); const a = engine.deck.a; a.pause(); try { a.currentTime = 0; } catch (e) { /* noop */ } }
@@ -3979,13 +3979,13 @@ const WAVE = (() => {
   return { ...w, on: () => PL.open && narrow() && !PIP.on && w.w > 0, get w() { return w.w; } };
 })();
 /* 재생 막대의 흐름 (js/flow.js). 물결 막대는 화면 시계(vizFrame)가 돌 때는 거기서 장마다 자리를 읽고, 시계가 쉴 때만 여기서 */
-const seekPart = [$('seekFill'), $('seekKnob'), $('pprogFill'), $('pipFill')], CLOCK = songClock();
+const seekPart = [$('seekFill'), $('seekKnob'), $('pprogFill'), $('pipFill')], CLOCK = songClock(), slide = (n, f) => { n.style.transform = `translateX(${((f - 1) * 100).toFixed(3)}%)`; };
 const FLOW = flow({
   bars: [
     { el: seek, on: () => !narrow() && !PIP.on, put(f) { seekPart[0].style.transform = `scaleX(${f.toFixed(5)})`; seekPart[1].style.transform = `translateX(${(f * 100).toFixed(3)}%)`; } },
-    { el: $('pprogFill').parentNode, on: () => narrow() && !PIP.on && !$('pbar').hasAttribute('aria-hidden'), put(f) { seekPart[2].style.transform = `scaleX(${f.toFixed(5)})`; } },
+    { el: $('pprogFill').parentNode, on: () => narrow() && !PIP.on && !$('pbar').hasAttribute('aria-hidden'), put(f) { slide(seekPart[2], f); } },
     { el: $('pWave'), on: () => WAVE.on(), put(f) { if (!VIZ.raf && !VIZ.timer) WAVE.to(f); } },
-    { el: $('pipFill').parentNode, on: () => PIP.on, put(f) { seekPart[3].style.transform = `scaleX(${f.toFixed(5)})`; } },
+    { el: $('pipFill').parentNode, on: () => PIP.on, put(f) { slide(seekPart[3], f); } },
   ],
   read: barPos, awake: uiOn, wait: () => document.documentElement.classList.contains('sheeting'), beat: { len: BEAT.len, at: () => BEAT.at },
   step() { if (timeInBar()) updateTimeUI(); },
