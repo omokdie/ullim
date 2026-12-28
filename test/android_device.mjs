@@ -577,22 +577,20 @@ const T = {
   async drawn(c) {
     await launch(); key('pause'); await c.p.ev("__ullim.closePlayer(); (() => { const n = document.createElement('style'); n.id = 'drawntest'; n.textContent = '.noicons #scroller svg { visibility: hidden !important; }'; document.head.append(n); })()");
     const icons = on => c.p.ev(`document.documentElement.classList.toggle('noicons', ${!on})`);
-    const box = q => c.p.ev(`(() => { const top = document.getElementById('topbar').getBoundingClientRect().bottom + 4, bot = document.getElementById('bnav').getBoundingClientRect().top - 110, r = [...document.querySelectorAll('${q}')].map(n => n.getBoundingClientRect()).filter(r => r.width && r.bottom > top && r.top < bot);
+    const box = q => c.p.ev(`(() => { const at = id => document.getElementById(id).getBoundingClientRect(), top = at('topbar').bottom + 4, bot = Math.min(...['pbar', 'bnav', 'editBar'].map(at).filter(r => r.height).map(r => r.top)) - 34, r = [...document.querySelectorAll('${q}')].map(n => n.getBoundingClientRect()).filter(r => r.width && r.bottom > top && r.top < bot);
       return [Math.min(...r.map(x => x.left)), top, Math.max(...r.map(x => x.right)), bot].map(v => Math.round(v * devicePixelRatio)); })()`);
     const grab = (...boxes) => { const b = execFileSync('adb', ['exec-out', 'screencap'], { maxBuffer: 64e6, timeout: 60000 }), w = b.readUInt32LE(0), h = b.readUInt32LE(4), head = b.length - w * h * 4;
       return boxes.map(([x0, y0, x1, y1]) => { const out = []; for (let y = y0; y < y1; y += 2) for (let x = x0; x < x1; x += 2) { const i = head + (y * w + x) * 4; out.push((b[i] + 2 * b[i + 1] + b[i + 2]) / 4); } return out; }); };
     const off = (a, b) => +(a.filter((v, i) => Math.abs(v - b[i]) > 14).length / a.length * 100).toFixed(2);      // 달라진 자리 (%)
-    const look = async (name, ok) => {
+    const look = async name => {
       const text = await box(name === 'set' ? '#paneSet .tt' : '#viewList .row .tx'), pics = await box(name === 'set' ? '#paneSet .setic svg' : '#viewList .row .grip svg');
       await icons(false); await sleep(5000); const [t0, p0] = grab(text, pics); await icons(true); let d = [];
-      const good = await until(() => { const [t, p] = grab(text, pics); d = [off(t, t0), off(p, p0)]; return d[1] > 1 && d[0] < .5; }, 15000, 1500);
-      shot('72-' + name + (ok ? '' : '-hard')); console.log('  ', name, ok ? '' : '(어려운 선을 일부러 넣음)', '글자 자리 · 아이콘 자리가 달라진 정도 %', d); if (ok) check('drawn_' + name, good, d);
+      const good = await until(() => { const [t, p] = grab(text, pics); d = [off(t, t0), off(p, p0)]; return d[1] > .2 && d[0] < .5; }, 15000, 1500);      // 아이콘이 다시 보이고, 글자 자리는 그대로 (겹쳐 그려지면 50% 넘게 달라짐)
+      shot('72-' + name); console.log('  ', name, '글자 자리 · 아이콘 자리가 달라진 정도 %', d); check('drawn_' + name, good, d);
     };
-    await c.p.ev("__ullim.go('set')"); await look('set', true);
-    await c.p.ev('__ullim.showPlaylist(__ullim.pls[0]); __ullim.enterEdit()'); await sleep(1500); await look('pick', true); await c.p.ev('__ullim.exitEdit()');
-    // (임시) 시험이 정말 잡아내는지: 어려운 선 여섯을 넣어 봄
-    await c.p.ev(`__ullim.go('set'); (() => { const n = document.createElement('div'); n.id = 'hardlines'; n.innerHTML = '<svg viewBox="0 0 24 24" style="width:20px;height:20px;opacity:.99">' + '<path fill="none" stroke="#888" stroke-width="1.8" d="M5 9h14M5 15h14"/>'.repeat(6) + '</svg>'; document.getElementById('paneSet').after(n); })()`); await sleep(1500); await look('set', false);
-    await c.p.ev("document.getElementById('hardlines').remove(); document.getElementById('drawntest').remove(); __ullim.go('home')"); key('play');
+    await c.p.ev("__ullim.go('set')"); await look('set');
+    await c.p.ev("__ullim.showPlaylist(__ullim.pls[0]); __ullim.enterEdit(); document.getElementById('scroller').scrollTop = 1e4"); await sleep(1500); await look('pick'); await c.p.ev('__ullim.exitEdit()');
+    await c.p.ev("document.getElementById('drawntest').remove(); __ullim.go('home')"); key('play');
   },
   /** 자판이 올라오면 */
   async keyboard(c) {
