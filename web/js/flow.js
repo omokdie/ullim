@@ -2,18 +2,20 @@
  * 울림 — 재생 막대의 흐름
  *
  * 재생 막대(PC 의 아래 막대 · 휴대폰 미니 플레이어의 선 · 물결 막대 · 작은 창)가 노래와 함께 끊임없이 흐르게 한다.
- * 한 걸음은 화면 점(기기 픽셀) 하나의 4분의 1 — 끝의 점이 서서히 밝아질 뿐이라 걸음이 보이지 않는다. 그만큼 갈 때가 되어야 깨어난다 (3분 20초짜리 노래면 1초에 20번쯤).
- * 1.5.0 까지는 0.5px, 배터리 절약 중에는 1px 씩 걸었는데, 휴대폰은 1px 이 화면 점 3개라 띡띡 움직이는 것이 보였다 → 배터리 절약 중에도 똑같이 잘게.
- * 유리 막대 위에서는 무엇이 바뀌든 유리(흐림 · 굴절)를 통째로 다시 계산하므로, 걸음을 재생 아이콘의 박자를 고르게 나눈 때에 맞춰 한 장에 함께 그린다.
+ * 한 걸음이 보이지 않게 하는 길은 둘: 잘게 걷거나, 끝을 번지게 하거나. 유리 막대 위에서는 무엇이 바뀌든 유리(흐림 · 굴절)를 통째로 다시 계산하므로 걸음이 잦을수록 배터리를 쓴다
+ * → 유리 위의 가는 선(휴대폰 미니 플레이어 · 작은 창)은 끝을 길게 번지게 하고(app.css --tip) 그 길이의 40분의 1씩: 걸음마다 끝의 점들이 2.5% 밝아질 뿐이라 1초에 다섯 걸음으로도 물 흐르듯 보인다.
+ *   (1.5.0 은 끝이 또렷한 선을 0.5px = 휴대폰의 화면 점 1.5개씩 옮겨 띡띡 보였다. 끝은 그대로 두고 화면 점의 4분의 1씩 걸으면 매끄럽지만 그리기 일이 세 배)
+ *   끝이 또렷한 막대(PC 의 손잡이 · 물결 막대)는 화면 점(기기 픽셀) 반 개씩. 배터리 절약 중에도 똑같다.
+ * 걸음은 재생 아이콘의 박자를 고르게 나눈 때에 맞춰 한 장에 함께 그린다. 그만큼 갈 때가 되어야 깨어난다.
  * 자리가 크게 바뀌면(누르기 · 끌기 · 건너뛰기 · 다음 곡) 튀지 않고 그리로 미끄러져 간다.
  * 움직이는 것은 제 층에 올린 조각의 transform 뿐이라 막대나 글자를 새로 칠하지 않는다.
  */
 import { reduced } from './motion.js';
 
-const STEP = 0.25, FAST = 33, JUMP = 5;               // 한 걸음(기기 픽셀) · 아무리 바빠도 1초에 30번(ms) · 이보다 멀면(CSS px) 미끄러져 감
-const fine = () => STEP / Math.max(1, window.devicePixelRatio || 1);
+const STEP = 0.5, SOFT = 40, FAST = 33, JUMP = 5;     // 한 걸음: 화면 점 반 개 · 번진 끝이면 그 길이의 몇 분의 1 · 아무리 바빠도 1초에 30번(ms) · 이보다 멀면(CSS px) 미끄러져 감
+const fine = b => b.soft ? b.soft / SOFT : STEP / Math.max(1, window.devicePixelRatio || 1);      // CSS px
 /**
- * bars: [{ el, on(), put(f) }] — el 의 폭이 막대의 길이
+ * bars: [{ el, on(), put(f), soft }] — el 의 폭이 막대의 길이 · soft: 끝이 번지는 길이(CSS px)
  * read(): { f: 지금 자리 0~1, speed: 1초에 가는 만큼(멈췄으면 0), held: 손가락으로 끄는 중 }
  * awake(): 화면이 보이는지 · wait(): 다른 큰 움직임이 끝나기를 기다릴지
  * beat: { len: 박자의 길이(ms), at(): 지난 박자의 시각, 쉬는 중이면 0 } — 박자마다 sync() 를 불러 줌
@@ -28,8 +30,8 @@ export function flow({ bars, read, awake, wait, beat, step }) {
     halt();
     if (!awake()) { for (const b of bars) b.at = null; return; }
     if (wait()) { timer = setTimeout(tick, 80); return; }
-    const now = performance.now(), dt = Math.min(50, Math.max(4, now - last)) / 1000, { f, speed, held } = read(), least = fine() / 2;
-    let far = false, pace = 0;
+    const now = performance.now(), dt = Math.min(50, Math.max(4, now - last)) / 1000, { f, speed, held } = read();
+    let far = false, pace = 0;                                             // pace: 1초에 몇 걸음
     last = now;
     for (const b of bars) {
       const w = wide.get(b.el) || 0;
@@ -38,8 +40,8 @@ export function flow({ bars, read, awake, wait, beat, step }) {
       const gap = b.at == null || reduced() ? 0 : Math.abs(f - b.at) * w, was = b.glide;
       b.glide = gap > JUMP || (b.glide && gap > 0.4 + speed * w / 12);    // (노래도 그새 흘러가므로 따라잡는 데 드는 만큼은 봐줌)
       if (b.glide) { x = b.at + (f - b.at) * (1 - Math.exp(-(was ? dt : 0.016) * (held ? 34 : 15))); far = true; }
-      if (b.at == null || b.glide || !speed || Math.abs(x - b.at) * w > least) { if (x !== b.at) { b.at = x; b.put(x); } }      // 아주 긴 곡은 박자마다 움직일 만큼도 안 감
-      pace = Math.max(pace, speed * w);
+      if (b.at == null || b.glide || !speed || Math.abs(x - b.at) * w > fine(b) / 2) { if (x !== b.at) { b.at = x; b.put(x); } }      // 아주 긴 곡은 박자마다 움직일 만큼도 안 감
+      pace = Math.max(pace, speed * w / fine(b));
     }
     step();
     if (far) raf = requestAnimationFrame(tick);
@@ -47,9 +49,9 @@ export function flow({ bars, read, awake, wait, beat, step }) {
   }
   /** 다음 걸음까지 몇 ms: 박자를 n 으로 고르게 나눈 때. 박자가 칠 차례면 그때 불러 주므로 조금 넉넉히 기다림 */
   function next(now, pace) {
-    const at = beat.at(), want = Math.max(FAST, fine() / pace * 1000);
+    const at = beat.at(), want = Math.max(FAST, 1000 / pace);
     if (!at) return Math.min(1000, want);
-    const n = Math.max(1, Math.round(beat.len / want)), len = beat.len / n, i = Math.round((now - at) / len) + 1;
+    const n = Math.max(1, Math.ceil(beat.len / want - 0.25)), len = beat.len / n, i = Math.round((now - at) / len) + 1;
     return i >= n ? Math.max(20, at + beat.len + 70 - now) : Math.max(12, at + i * len - now);
   }
   function sync() { if (!raf) tick(); }

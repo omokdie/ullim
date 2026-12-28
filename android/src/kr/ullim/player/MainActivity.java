@@ -1,10 +1,13 @@
 package kr.ullim.player;
 
 import android.app.Activity;
+import android.content.BroadcastReceiver;
 import android.content.ContentResolver;
 import android.content.ContentUris;
 import android.content.ClipData;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.content.res.AssetFileDescriptor;
 import android.database.Cursor;
@@ -17,6 +20,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.provider.DocumentsContract;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
@@ -158,13 +162,23 @@ public class MainActivity extends Activity {
         if (!n.equals(noti)) { if (!noti.isEmpty()) js("window.__ullimSys && window.__ullimSys()"); noti = n; }      // 휴대폰 설정에서 울림의 알림을 켜거나 끄고 돌아옴
         PlaybackService.relook();
         started = true;
+        final IntentFilter f = new IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED);
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(saver, f, Context.RECEIVER_NOT_EXPORTED); else registerReceiver(saver, f);
     }
     private String noti = "";
     private boolean started;
+    /** 배터리 절약 모드를 켜거나 끔 — 알림창에서 바꾸면 앱은 그대로 보이고 있어 화면 쪽은 알 수 없음 (glass.js: 유리 효과를 바로 맞춤) */
+    static class Saver extends BroadcastReceiver {
+        private final MainActivity a;
+        Saver(MainActivity a) { this.a = a; }
+        @Override public void onReceive(Context c, Intent i) { a.js("window.__ullimPower && window.__ullimPower()"); }
+    }
+    private final Saver saver = new Saver(this);
 
     @Override
     protected void onStop() {
         started = focused = false;
+        try { unregisterReceiver(saver); } catch (Exception e) { /* noop */ }
         super.onStop();
     }
     /** 앱 화면이 맨 앞에서 손길을 받고 있는지 — 알림창을 내리거나 다른 앱 · 홈으로 가면 거짓 */

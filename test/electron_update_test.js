@@ -108,8 +108,8 @@ async function waitClosed(app, ms = 8000) {
   manifestVersion = '9.9.9';
   await win.evaluate(() => { __ullim.UPD.state = 'idle'; return window.__ullim.checkUpdate({ manual: true }); });
   ok(await win.evaluate(() => __ullim.UPD.state) === 'ready', 'ready again');
-  // 설정 화면의 자동 업데이트 스위치 끄기
-  await win.evaluate(() => window.__ullim.setTab('set'));
+  // 설정 → 업데이트의 자동 업데이트 스위치 끄기
+  await win.evaluate(() => { window.__ullim.setTab('set'); window.__ullim.openSet('upd'); });
   await sleep(400);
   const sw = await win.evaluate(() => { const b = document.querySelector('button.sw[aria-label="자동 업데이트"]'); if (!b) return 'none'; b.click(); return b.getAttribute('aria-checked'); });
   await sleep(500);
