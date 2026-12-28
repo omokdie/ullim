@@ -3,7 +3,7 @@
 (() => {
   const log = window.__bridge = [];
   const note = (k, ...a) => { log.push([k, ...a]); };
-  const sys = Object.assign({ sdk: 37, oneui: '9.0', name: 'Galaxy S26', live: 'on', promoted: true, pip: true, widgets: true, lockWidget: true, coverWidget: false, tiles: true, handoff: true, haptic: true, eyeDropper: true }, window.__fakeSys || {});
+  const sys = Object.assign({ sdk: 37, oneui: '9.0', name: 'Galaxy S26', live: 'on', promoted: true, pip: true, widgets: true, lockWidget: true, coverWidget: false, tiles: true, handoff: true, haptic: true, eyeDropper: true, card: 'ok' }, window.__fakeSys || {});
   window.__readyCalled = false;
   window.__np = [];
   window.UllimAndroid = {
@@ -17,7 +17,7 @@
       else setTimeout(() => done(undefined, 'no'), 10);
     },
     nowPlaying(json) { window.__np.push(JSON.parse(json)); },
-    net() { return 'wifi'; }, powerSave() { return !!window.__fakeSaving; }, versionCode() { return 13; },
+    net() { return 'wifi'; }, powerSave() { return !!window.__fakeSaving; }, versionCode() { return 14; },
     setSystemBars(c, l) { window.__bars = [c, l]; },
     ready() { window.__readyCalled = true; }, exitApp() { note('exit'); }, openUrl(u) { note('openUrl', u); }, release() {}, resumeHint() { return ''; },
     audioOut() { return JSON.stringify(window.__fakeOut || {}); }, setHiRes(m) { note('hires', m); },

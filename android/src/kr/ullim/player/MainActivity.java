@@ -154,6 +154,17 @@ public class MainActivity extends Activity {
     protected void onStart() {
         super.onStart();
         if (Now.playing && Now.alive() && PlaybackService.inst == null) PlaybackService.update(this);     // 뒤에서 재생을 시작해 알림을 못 띄웠던 때
+        final String n = SleepLive.state(this) + PlaybackService.canOwn(this);
+        if (!n.equals(noti)) { if (!noti.isEmpty()) { PlaybackService.relook(); js("window.__ullimSys && window.__ullimSys()"); } noti = n; }      // 휴대폰 설정에서 울림의 알림을 켜거나 끄고 돌아옴
+        started = true;
+    }
+    private String noti = "";
+    private boolean started;
+
+    @Override
+    protected void onStop() {
+        started = false;
+        super.onStop();
     }
 
     /* ---------------- 떠 있는 작은 창 ---------------- */
@@ -193,7 +204,11 @@ public class MainActivity extends Activity {
     public android.app.HandoffActivityData onHandoffActivityDataRequested(android.app.HandoffActivityDataRequestInfo i) { return Screen.V37.data(this); }
 
     /** 곡 · 재생 상태가 바뀜 (Now) */
-    void onNow() { scr.onNow(); if (SleepLive.songEnd) SleepLive.refresh(this); }
+    void onNow() {
+        scr.onNow();
+        if (SleepLive.songEnd) SleepLive.refresh(this);
+        if (started && Now.playing && PlaybackService.likesOwn(this)) askNotifications();       // 처음 재생할 때 한 번: 울림 모양 알림은 권한이 있어야 보임 (거절하면 시스템 플레이어로)
+    }
 
     @Override
     protected void onDestroy() {
@@ -391,10 +406,16 @@ public class MainActivity extends Activity {
     void option(String key, boolean on) {
         if ("liveSleep".equals(key)) { SleepLive.on = on; prefs().edit().putBoolean("liveSleep", on).apply(); if (!on || askNotifications()) SleepLive.refresh(this); }
         else if ("handoff".equals(key)) { scr.handoff = on; scr.onNow(); }
+        else if ("ownCard".equals(key)) {
+            final boolean was = PlaybackService.likesOwn(this);
+            prefs().edit().putBoolean("ownCard", on).apply();
+            if (on && !was) askNotifications();
+            PlaybackService.relook();
+        }
         else if ("sysTheme".equals(key)) prefs().edit().putBoolean("sysTheme", on).apply();
     }
 
-    /** 알림 권한 (안드로이드 13+): 수면 타이머 알림을 처음 쓸 때 한 번만 물음. 재생 알림은 권한 없이도 미디어 컨트롤에 나옴. true = 지금 알림을 띄워도 됨 */
+    /** 알림 권한 (안드로이드 13+): 처음 재생하거나 수면 타이머를 처음 쓸 때 한 번만 물음. 권한이 없어도 시스템 플레이어는 나옴. true = 지금 알림을 띄워도 됨 */
     boolean askNotifications() {
         if (Build.VERSION.SDK_INT < 33 || checkSelfPermission("android.permission.POST_NOTIFICATIONS") == PackageManager.PERMISSION_GRANTED) return true;
         if (askedNotifications(this)) return true;        // 이미 물었음: 시스템이 알아서 숨김
@@ -535,7 +556,7 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int req, String[] perms, int[] results) {
         super.onRequestPermissionsResult(req, perms, results);
-        if (req == REQ_PERM_NOTI) { SleepLive.refresh(this); return; }
+        if (req == REQ_PERM_NOTI) { SleepLive.refresh(this); PlaybackService.relook(); js("window.__ullimSys && window.__ullimSys()"); return; }
         if (req != REQ_PERM_AUDIO || reqScan == null) return;
         final String id = reqScan;
         reqScan = null;

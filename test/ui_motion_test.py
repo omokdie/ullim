@@ -1,4 +1,4 @@
-"""새 화면(1.4.0) 시험: 재생 화면 손짓 · 뒤로 가기 미리 보기 · 떠 있는 작은 창 · 수면 타이머 · 안드로이드 17 / One UI 9 연결 · 화면 크기별 배치.
+"""화면 시험(1.4.0 ~): 유리 · 그라데이션 · 흐르는 재생 막대 · 재생 화면 손짓 · 뒤로 가기 미리 보기 · 떠 있는 작은 창 · 수면 타이머 · 안드로이드 17 / One UI 9 연결 · 화면 크기별 배치.
   python3 test/server.py . 8766 &   python3 test/ui_motion_test.py [port]"""
 import json, os, re, sys, time
 from playwright.sync_api import sync_playwright
@@ -403,13 +403,13 @@ def song_slide(b):
     pg, cdp = page(b, 412, 915, pre=READS)
     ev = pg.evaluate
     ev('__ullim.openPlayer()'); settle(pg); time.sleep(.5)
-    before, with_art = ev(amb), ev(art)
+    before, was, with_art = ev(amb), ev('__ullim.P.color'), ev(art)
     r = ev(cards, 0); check('slide_two_cards', r['moving'] == [1, 1], r); check('slide_phone_no_fade', not r['fade'], r)
-    pg.wait_for_function(f"__ullim.P.color && __ullim.P.color !== {json.dumps(before)}", timeout=3000)
+    pg.wait_for_function(f"__ullim.P.color && __ullim.P.color !== {json.dumps(was)}", timeout=3000)
     check('slide_home_colour_waits', ev(amb) == before, [ev(amb), before]); time.sleep(.6)
     check('slide_ghost_gone', ev("!document.querySelector('.pl-art.ghost') && !document.getElementById('pArt').getAnimations().length"))
     reads_ok(pg, 'slide_reads_on_cpu', BIG)
-    pg.wait_for_function(f'{amb} === __ullim.P.color', timeout=3000); check('slide_home_colour_after', True)
+    pg.wait_for_function(f'{amb} === __ullim.lights()[0]', timeout=3000); check('slide_home_colour_after', True)
     check('art_card_plain', with_art[0] is False and with_art[2] and ev(art) == with_art, [with_art, ev(art)])      # 앨범 색이 달라도 카드 바탕은 그대로
     ev('void __ullim.playIndex(3)'); time.sleep(.9); r = ev(art); check('no_art_card_tinted', r[0] is True and not r[2] and r[1] != with_art[1], r)
     ev('void __ullim.playIndex(1)'); time.sleep(.9)
@@ -417,7 +417,7 @@ def song_slide(b):
     gaps = [b[0] - a[0] for a, b in r['at']]; check('slide_same_pace', max(gaps) - min(gaps) < 14 and r['at'][3][0][0] < r['was'][0] - 200, gaps); time.sleep(.6)                 # 두 장이 붙어 있는 듯 함께 (들어오는 그림이 .94 배에서 커지는 만큼만 다름)
     r = ev(place, "__ullim.setPlayerTab('queue')"); check('tab_art_leaves_in_place', r['at'] and all(abs(x - y) < 1.1 for x, y in zip(r['was'], r['at'][0][0])), r); time.sleep(.4)
     check('tab_art_ghost_gone', ev("document.querySelectorAll('.pl-art').length") == 1); ev('__ullim.setPlayerTab(null)'); time.sleep(.4)
-    ev('void __ullim.playIndex(0)'); time.sleep(.5); ev('__ullim.closePlayer()'); settle(pg); pg.wait_for_function(f'{amb} === __ullim.P.color', timeout=3000); check('close_soon_home_colour', True)
+    ev('void __ullim.playIndex(0)'); time.sleep(.5); ev('__ullim.closePlayer()'); settle(pg); pg.wait_for_function(f'{amb} === __ullim.lights()[0]', timeout=3000); check('close_soon_home_colour', True)
     check('slide_no_errors', not pg.errs, pg.errs[:3])
     pg.context.close()
     pg, cdp = page(b, 1280, 800, phone=False)
@@ -492,8 +492,9 @@ def listening(b):
     check('bars_are_plain_rects', v.get('fillRect', 0) > 300 and not v.get('fill') and not v.get('stroke'), v)
     check('wave_on_cpu', ev("document.getElementById('pWave').getContext('2d').getContextAttributes().willReadFrequently") is True)
     for tab in ('queue', 'lyr'):
-        ev(f"__ullim.setPlayerTab('{tab}')"); time.sleep(1.6); r = ev(DRAWS, 1000)
-        check(f'{tab}_wave_rests', r.get('pWave', {}).get('clearRect', 0) <= 6 and not r.get('pViz'), r)
+        ev(f"__ullim.engine.deck.a.playbackRate = .25; __ullim.setPlayerTab('{tab}')"); time.sleep(1.6); r = ev(DRAWS, 1000)      # 24초짜리 시험 곡을 1분 36초짜리처럼
+        check(f'{tab}_wave_rests', 5 <= r.get('pWave', {}).get('clearRect', 0) <= 12 and not r.get('pViz'), r)       # 물결은 쉬고 노래가 흐르는 걸음(반 점씩, js/flow.js)만
+        ev('__ullim.engine.deck.a.playbackRate = 1')
         ev('__ullim.setPlayerTab(null)'); time.sleep(.5); r = ev(DRAWS, 500); check(f'{tab}_wave_back', r.get('pWave', {}).get('clearRect', 0) >= 9 and r.get('pViz', {}).get('clearRect', 0) >= 9, r)
     check('listening_no_errors', not pg.errs, pg.errs[:3])
     pg.context.close()
@@ -574,7 +575,109 @@ def quiet(b):
     pg.context.close()
 
 
-PARTS = {f.__name__: f for f in (gestures, sheet_motion, back_preview, pip_and_sleep, remote, song_change, song_slide, next_art, position, covered, layouts, unfold, listening, rushed, quiet)}
+def glass_look(b):
+    """리퀴드 글라스: 떠 있는 막대는 뒤가 비치고(흐림 · PC 는 굴절), 놓인 판에는 빛과 테두리, 뒤에는 앨범의 세 가지 빛. 끄면 흐림이 하나도 없음"""
+    blur = "id => getComputedStyle(document.getElementById(id)).backdropFilter"
+    plate = """s => { const n = [...document.querySelectorAll(s)].find(x => x.offsetWidth); if (!n) return null; const c = getComputedStyle(n); return [c.backgroundImage, c.boxShadow]; }"""
+    for phone, w, h, bars in ((True, 412, 915, ('pbarGlass', 'bnavGlass')), (False, 1280, 800, ('pbarGlass',))):
+        pg, cdp = page(b, w, h, phone=phone)
+        ev = pg.evaluate
+        k = 'phone' if phone else 'pc'
+        for theme in ('dark', 'light'):
+            ev(f"__ullim.S.theme = '{theme}'; __ullim.applyTheme(); __ullim.go('home')"); time.sleep(.5)
+            for i in bars: check(f'{k}_{theme}_{i}', 'blur' in ev(blur, i) or 'url' in ev(blur, i), ev(blur, i))
+            lights = ev("['--amb', '--amb-b', '--amb-c'].map(k => document.documentElement.style.getPropertyValue(k))")
+            check(f'{k}_{theme}_three_lights', all(lights) and len(set(lights)) == 3, lights)
+            for sel in ('.gchip', '.shead .more') if phone else ('.gchip', '.side', '.shead .more'):
+                r = ev(plate, sel); check(f'{k}_{theme}_{sel}', r is None or ('gradient' in r[0] and 'inset' in r[1]), r)
+            ev("__ullim.go('set')"); time.sleep(.4); r = ev(plate, '.sgroup .gc'); check(f'{k}_{theme}_plate', r and 'gradient' in r[0] and 'inset' in r[1], r)
+        if not phone: check('pc_bends', 'url(' in ev(blur, 'pbarGlass'), ev(blur, 'pbarGlass'))       # '풍부하게': 가장자리 굴절
+        ev("__ullim.S.glass = 'off'; __ullim.setGlassMode()"); time.sleep(.2)
+        for v in ('home', 'fx', 'eq', 'set'):
+            ev(f"__ullim.go('{v}')"); time.sleep(.35)
+            r = ev("[...document.querySelectorAll('*')].filter(n => n.offsetWidth && !['none', ''].includes(getComputedStyle(n).backdropFilter)).map(n => n.id || n.className)"); check(f'{k}_off_{v}', r == [], r)
+        ev("__ullim.S.glass = 'auto'; __ullim.setGlassMode()")
+        check(f'{k}_look_no_errors', not pg.errs, pg.errs[:3]); pg.context.close()
+
+
+def accents(b):
+    """강조 색: 다섯 가지 그라데이션(저마다 두 색 넘게 섞임) — 단추 · 스위치 · 재생 막대에 이어진 색으로, 글자는 또렷하게. 예전 단색 이름은 가까운 그라데이션으로"""
+    lum = "c => { const v = c.match(/\\w\\w/g).map(x => parseInt(x, 16) / 255).map(x => x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4); return .2126 * v[0] + .7152 * v[1] + .0722 * v[2]; }"
+    pg, cdp = page(b, 412, 915)
+    ev = pg.evaluate
+    A = ev("Object.entries(__ullim.ACCENTS).map(([id, a]) => [id, a.name, a.mix, a.c])")
+    check('five_gradients', len(A) == 5 and all(len(set(a[3])) >= 2 and ' · ' in a[2] for a in A), A)
+    hue = """c => { const [r, g, b] = c.match(/\\w\\w/g).map(x => parseInt(x, 16) / 255), M = Math.max(r, g, b), d = M - Math.min(r, g, b); return d ? 60 * (M === r ? ((g - b) / d + 6) % 6 : M === g ? (b - r) / d + 2 : (r - g) / d + 4) : 0; }"""
+    for id_, name, mix, c in A:
+        h = [ev(hue, x) for x in c]; far = max(min(abs(x - y), 360 - abs(x - y)) for x in h for y in h); check(f'{id_}_mixes_hues', far >= 24, [name, h])
+        for theme in ('dark', 'light'):
+            r = ev("""([id, theme]) => { const u = __ullim; u.S.accent = id; u.S.theme = theme; u.applyTheme(); const st = getComputedStyle(document.documentElement), v = k => st.getPropertyValue(k).trim();
+              return { g: [v('--g1'), v('--g2'), v('--g3')], ink: v('--ink'), fill: getComputedStyle(document.getElementById('pprogFill')).backgroundImage }; }""", [id_, theme])
+            check(f'{id_}_{theme}_paints', r['g'] == c and 'gradient' in r['fill'], r)
+            ink = r['ink'] if len(r['ink']) == 7 else '#' + ''.join(x * 2 for x in r['ink'].lstrip('#'))
+            con = [(max(a, z) + .05) / (min(a, z) + .05) for a, z in ((ev(lum, x), ev(lum, ink)) for x in c)]; check(f'{id_}_{theme}_ink', min(con) >= 2.6 and sorted(con)[1] >= 3, [ink, [round(x, 2) for x in con]])      # 큰 글자 · 아이콘 (WCAG 3:1), 끝 색은 조금 너그럽게
+    ev("__ullim.go('set')"); time.sleep(.4)
+    names = ev("[...document.querySelectorAll('.swatch')].map(n => n.innerText.trim())"); check('swatches_named', [a[1] for a in A] == names[:5] and names[-1] == '직접', names)
+    ev("[...document.querySelectorAll('.swatch')][3].click()"); time.sleep(.3); check('swatch_picks', ev('__ullim.S.accent') == A[3][0] and ev("[...document.querySelectorAll('.swatch')][3].getAttribute('aria-pressed')") == 'true')
+    ev("__ullim.S.accent = 'custom'; __ullim.S.accentColor = '#2f80ed'; __ullim.applyTheme()"); r = ev('__ullim.ACC.c'); check('custom_becomes_gradient', len(set(r)) == 3, r)
+    g = ev("__bridge.filter(x => x[0] === 'widgets').pop()[1].gem"); check('widgets_get_gradient', len(g) == 4 and len(set(g[:3])) >= 2, g)
+    check('accents_no_errors', not pg.errs, pg.errs[:3]); pg.context.close()
+    for old, new in (('mint', 'green'), ('coral', 'sunset'), ('amber', 'sunset'), ('violet', 'violet')):
+        pg, cdp = page(b, 412, 915, pre=f"if (!localStorage.getItem('ullim.settings.v1')) localStorage.setItem('ullim.settings.v1', JSON.stringify({{ accent: '{old}' }}));")
+        check(f'old_{old}', pg.evaluate('[__ullim.S.accent, document.documentElement.dataset.accent]') == [new, new]); pg.context.close()
+
+
+def flowing(b):
+    """재생 막대: 노래와 함께 고르게 흐름(한 걸음이 반 점쯤), 누르면 미끄러져 가고, 멈추면 바로 섬, 끄는 동안은 손가락을 따름"""
+    trace = """([id, ms, js]) => new Promise(done => { const n = document.getElementById(id), w = n.parentNode.getBoundingClientRect().width, at = () => new DOMMatrix(getComputedStyle(n).transform).a * w, o = [], t0 = performance.now(); if (js) eval(js);
+        const f = () => { const t = performance.now() - t0; o.push([t, at()]); t < ms ? requestAnimationFrame(f) : done({ w, o }); }; f(); })"""
+    for phone, w, h, bar in ((False, 1280, 800, 'seekFill'), (True, 412, 915, 'pprogFill')):
+        pg, cdp = page(b, w, h, phone=phone)
+        ev = pg.evaluate
+        k = 'pc' if phone is False else 'phone'
+        ev("__ullim.S.repeat = 'one'; __ullim.engine.deck.a.currentTime = 6"); time.sleep(.8)
+        r = ev(trace, [bar, 2000, '']); x = [p[1] for p in r['o']]; steps = [b_ - a_ for a_, b_ in zip(x, x[1:]) if abs(b_ - a_) > .001]; pace = r['w'] / 24
+        check(f'{k}_flows', len(steps) >= 24 and max(steps) < pace / 30 * 2.6 + .1 and min(steps) >= 0, [round(pace, 1), len(steps), round(max(steps, default=0), 2), round(min(steps, default=0), 3)])      # 24초짜리 곡이라 1초에 30걸음 (보통 곡은 0.5px 씩)
+        gone = x[-1] - x[0]; check(f'{k}_keeps_time', abs(gone - pace * 2) < pace * .25, [gone, pace * 2])
+        r = ev(trace, [bar, 700, '__ullim.engine.deck.a.currentTime = 18']); x = [p[1] for p in r['o']]; far = r['w'] * 12 / 24; big = max(b_ - a_ for a_, b_ in zip(x, x[1:]))
+        check(f'{k}_glides', abs(x[-1] - r['w'] * 18.6 / 24) < pace and big < far * .62, [round(big), round(far), round(x[-1])])       # 한 번에 튀지 않음
+        ev('__ullim.engine.deck.a.pause()'); time.sleep(.5); r = ev(trace, [bar, 500, '']); x = [p[1] for p in r['o']]; check(f'{k}_stops', max(x) - min(x) < .01, [min(x), max(x)])
+        if not phone:
+            r = ev("""() => { const s = document.getElementById('seek'), n = document.getElementById('seekFill'); s.value = 250; s.dispatchEvent(new Event('input')); return new Promise(d => setTimeout(() => { const f = new DOMMatrix(getComputedStyle(n).transform).a; s.dispatchEvent(new Event('change')); d(f); }, 500)); }"""); check('pc_follows_finger', abs(r - .25) < .01, r)
+        ev('__ullim.engine.deck.a.play()'); check(f'{k}_flow_no_errors', not pg.errs, pg.errs[:3]); pg.context.close()
+
+
+def droplet(b):
+    """메뉴 · 탭의 유리알: 새 칸으로 물방울처럼 늘어나며 흘러가 제자리에 딱 멈춤"""
+    pg, cdp = page(b, 412, 915)
+    ev = pg.evaluate
+    r = ev("""() => { const n = document.getElementById('navInd'); __ullim.go('eq'); const a = n.getAnimations()[0]; if (!a) return null; const k = a.effect.getKeyframes().map(x => new DOMMatrix(x.transform)); return { n: k.length, wide: Math.max(...k.map(m => m.a)), thin: Math.min(...k.map(m => m.d)), end: k[k.length - 1].m41 }; }""")
+    check('nav_stretches', r and r['n'] > 10 and r['wide'] > 1.25 and r['thin'] < .97, r); time.sleep(.6)
+    r = ev("""() => { const n = document.getElementById('navInd').getBoundingClientRect(), b = document.querySelector('#bnav .on').getBoundingClientRect(); return [n.left + n.width / 2, b.left + b.width / 2, document.getElementById('navInd').getAnimations().length]; }"""); check('nav_lands', abs(r[0] - r[1]) < 1 and r[2] == 0, r)
+    ev("__ullim.go('set')"); time.sleep(.6)
+    r = ev("""() => { const s = [...document.querySelectorAll('.seg')].find(x => x.innerText.includes('어둡게')), b = s.querySelectorAll('button'), was = [...b].findIndex(x => x.getAttribute('aria-checked') === 'true' || x.getAttribute('aria-pressed') === 'true' || x.classList.contains('on')); b[(was + 1) % b.length].click(); const f = s.querySelector('.fly'); return [was, !!f, f && f.getAnimations().length]; }"""); check('segment_flies', r[1] and r[2] == 1, r); time.sleep(.7)
+    check('segment_lands', ev("!document.querySelector('.fly') && !document.querySelector('.flying')"))
+    ev('__ullim.openPlayer()'); settle(pg); ev("__ullim.setPlayerTab('queue')"); time.sleep(.4); ev("__ullim.setPlayerTab('lyr')"); check('tabs_fly', ev("!!document.querySelector('.pl-tabs .fly')")); time.sleep(.7); check('tabs_land', ev("!document.querySelector('.pl-tabs .fly')"))
+    check('droplet_no_errors', not pg.errs, pg.errs[:3]); pg.context.close()
+    pg, cdp = page(b, 412, 915, reduced=True); ev = pg.evaluate
+    ev("__ullim.go('eq')"); check('reduced_no_droplet', ev("document.getElementById('navInd').getAnimations().length") == 0); pg.context.close()
+
+
+def noti_button(b):
+    """설정 '알림창 재생 버튼': 안드로이드 13+ 에서만. 처음에는 울림 모양, 울림의 알림이 꺼져 있으면 까닭과 켜는 단추"""
+    row = "(() => { const r = [...document.querySelectorAll('.srow')].find(x => x.innerText.includes('알림창 재생 버튼')); return r && { text: r.innerText, on: [...r.querySelectorAll('.seg button')].filter(x => x.getAttribute('aria-checked') === 'true' || x.getAttribute('aria-pressed') === 'true' || x.classList.contains('on')).map(x => x.innerText) }; })()"
+    opts = "__bridge.filter(x => x[0] === 'opt' && x[1] === 'ownCard').map(x => x[2])"
+    pg, cdp = page(b, 412, 915); ev = pg.evaluate
+    ev("__ullim.go('set')"); time.sleep(.5); r = ev(row); check('noti_own_first', r and r['on'] == ['울림 모양'] and '설정 열기' not in r['text'], r); check('noti_told_at_start', ev(opts) == [True], ev(opts))
+    ev("[...document.querySelectorAll('.seg button')].find(x => x.innerText === '시스템 플레이어').click()"); time.sleep(.8); r = ev(row); check('noti_system', r['on'] == ['시스템 플레이어'] and ev(opts)[-1] is False and ev('__ullim.S.ownCard') is False, r)
+    check('noti_no_errors', not pg.errs, pg.errs[:3]); pg.context.close()
+    pg, cdp = page(b, 412, 915, pre="window.__fakeSys = { card: 'blocked' };"); ev = pg.evaluate
+    ev("__ullim.go('set')"); time.sleep(.5); r = ev(row); check('noti_blocked_tells', r and '꺼져 있어' in r['text'] and '설정 열기' in r['text'], r); pg.context.close()
+    pg, cdp = page(b, 412, 915, pre="window.__fakeSys = { sdk: 31, card: '' };"); ev = pg.evaluate
+    ev("__ullim.go('set')"); time.sleep(.5); check('noti_hidden_before_13', ev(row) is None); pg.context.close()
+
+
+PARTS = {f.__name__: f for f in (gestures, sheet_motion, back_preview, pip_and_sleep, remote, song_change, song_slide, next_art, position, covered, layouts, unfold, listening, rushed, quiet, glass_look, accents, flowing, droplet, noti_button)}
 if __name__ == '__main__':
     only = sys.argv[2:] or list(PARTS)
     with sync_playwright() as p:

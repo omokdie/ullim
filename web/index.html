@@ -10,7 +10,7 @@
 </head>
 <body>
 <!-- 리퀴드 글라스 굴절 필터 (요소 크기에 맞춰 js/glass.js 가 채움) -->
-<svg class="lgdefs" id="lgDefs" aria-hidden="true" width="0" height="0"><defs></defs></svg>
+<svg class="lgdefs" id="lgDefs" aria-hidden="true" width="0" height="0"><defs><linearGradient id="accG" gradientUnits="userSpaceOnUse" x1="6" y1="56" x2="58" y2="10"><stop offset="0"/><stop offset=".52"/><stop offset="1"/></linearGradient></defs></svg>
 <div class="ambient" id="ambient" aria-hidden="true"></div>
 
 <div class="app" id="app" data-view="home">
@@ -37,8 +37,10 @@
       <div class="brand m" id="brandM"><img src="img/icon.png" alt=""><b>울림</b></div>
       <div class="tbtitle" id="tbTitle"></div>
       <span class="sp"></span>
-      <button class="ib" id="btnAdd" title="음악 추가" aria-label="음악 추가"></button>
-      <button class="ib" id="btnFind" title="모든 곡에서 찾기" aria-label="모든 곡에서 찾기"></button>
+      <div class="tbacts" id="tbActs">
+        <button class="ib" id="btnAdd" title="음악 추가" aria-label="음악 추가"></button>
+        <button class="ib" id="btnFind" title="모든 곡에서 찾기" aria-label="모든 곡에서 찾기"></button>
+      </div>
     </header>
     <div class="scroller" id="scroller">
       <div class="updbar glass" id="updBar" hidden></div>
@@ -63,8 +65,9 @@
   </main>
 
   <!-- 재생 막대: 넓은 화면은 아래 전체, 휴대폰은 떠 있는 미니 플레이어 -->
-  <footer class="pbar glass lens" id="pbar">
-    <div class="pprog" aria-hidden="true"><div class="fill" id="pprogFill"></div></div>
+  <footer class="pbar" id="pbar">
+    <i class="glass gbg" id="pbarGlass" aria-hidden="true"></i>
+    <div class="pprog" aria-hidden="true"><i id="pprogFill"></i></div>
     <button class="pinfo" id="pinfo" title="재생 화면 열기" aria-label="재생 화면 열기">
       <span class="art" id="art"><span class="i" data-icon="note"></span><img id="artImg" alt="" hidden></span>
       <span class="meta"><span class="title" id="title">재생할 음악을 추가하세요</span><span class="sub" id="sub">파일이나 폴더를 열어 주세요</span></span>
@@ -78,7 +81,7 @@
     </div>
     <div class="seek dk">
       <span id="cur" class="num">0:00</span>
-      <input type="range" id="seek" min="0" max="1000" value="0" step="1" aria-label="재생 위치">
+      <div class="sbar"><span class="st" aria-hidden="true"><i id="seekFill"></i></span><i class="sk" id="seekKnob" aria-hidden="true"><b></b></i><input type="range" id="seek" min="0" max="1000" value="0" step="1" aria-label="재생 위치"></div>
       <span id="dur" class="num">0:00</span>
     </div>
     <div class="tail dk">
@@ -90,7 +93,8 @@
   </footer>
 
   <!-- 휴대폰: 아래 메뉴 -->
-  <nav class="bnav glass lens" id="bnav">
+  <nav class="bnav" id="bnav">
+    <i class="glass gbg" id="bnavGlass" aria-hidden="true"></i>
     <i class="ind" id="navInd" aria-hidden="true"></i>
     <button data-go="home"><span class="i" data-icon="home"></span><span>홈</span></button>
     <button data-go="fx"><span class="i" data-icon="fx"></span><span>음장</span><span class="badge" id="fxBadgeM" hidden></span></button>

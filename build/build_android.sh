@@ -13,8 +13,8 @@ JAR=${JAR:-$(newest "$SDK"/platforms/android-37*/android.jar)}
 [ -x "$BT/aapt2" ] && [ -f "$JAR" ] || { echo "안드로이드 SDK 도구가 없어요: BT=$BT · JAR=$JAR (platforms;android-37 · build-tools 36 이상)"; exit 1; }
 SIGN=${SIGN:-1}
 OUT=$ROOT/build/android
-VER=1.4.0
-VC=13
+VER=1.5.0
+VC=14
 APK=$ROOT/dist/Ullim-$VER.apk
 
 KS=$A/keystore/ullim-release.jks

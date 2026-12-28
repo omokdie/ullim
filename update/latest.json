@@ -1,15 +1,15 @@
 {
-  "version": "1.3.2",
-  "notes": "휴대폰에서 음악을 켜 두고 다른 앱을 쓸 때 소리가 끊기던 것 고침(설정 › 고음질 출력에서 끌 수 있음) · 끊김 기록(설정 › 고음질 출력 › 안정성) · 오디오 엔진이 멈추면 다시 깨움 · 화면이 닫혀도 듣던 곳부터 이어 재생",
+  "version": "1.4.0",
+  "notes": "안드로이드 17 · One UI 9 기능(홈 화면 위젯, 빠른 설정 버튼, 수면 타이머 실시간 정보, 떠 있는 가사, 이어 듣기 등) · 재생 화면을 손가락으로 밀고 넘기는 부드러운 움직임 · 배터리를 덜 쓰는 그리기(휴대폰 · PC) · PC 미니 창 · 휴대폰의 밝은 화면 따라가기 · 알림이 '멈춤'으로 보이거나 재생 위치가 틀리던 것 고침",
   "windows": {
-    "url": "https://github.com/omokdie/ullim/releases/download/v1.3.2/Ullim-Setup-1.3.2.exe",
-    "sha256": "e052d2440b01a697c6c466be47cd7d655308c9fb9ef3da850982f5d153e10d5a",
-    "size": 96431578
+    "url": "https://github.com/omokdie/ullim/releases/download/v1.4.0/Ullim-Setup-1.4.0.exe",
+    "sha256": "c41976feeb07c5eb906b131ad19407720d73dc20b0b55c9adf45a4be1bbf4d41",
+    "size": 96462830
   },
   "android": {
-    "url": "https://github.com/omokdie/ullim/releases/download/v1.3.2/Ullim-1.3.2.apk",
-    "sha256": "71bdeb971c98661a95a2c8e16cb43775d0325e8db39182c85158cd96f15f1b45",
-    "size": 1106254,
-    "versionCode": 12
+    "url": "https://github.com/omokdie/ullim/releases/download/v1.4.0/Ullim-1.4.0.apk",
+    "sha256": "5ed1611136f7470ecd132cf761797495aaaf2c47bd20c40255f6b7291cc38a5d",
+    "size": 1235753,
+    "versionCode": 13
   }
 }

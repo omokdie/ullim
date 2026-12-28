@@ -48,6 +48,8 @@ final class Now {
     /** 위젯 색: 어두운 화면의 바탕 · 단추 · 강조 · 강조 위 글자, 밝은 화면의 같은 넷 (web/js/app.js pushWidgets) */
     static int[] pal = {0xFF1B1F27, 0xFF2E3440, 0xFF8FC1FF, 0xFF10233B, 0xFFF1F4F9, 0xFFDCE3EE, 0xFF2F6FC4, 0xFFFFFFFF};
     static int glass = 255;             // 위젯 바탕의 진하기 0~255
+    /** 재생 단추의 그라데이션 세 색과 그 위의 아이콘 색 (앱 안의 재생 버튼과 같은 색) */
+    static int[] gem = {0xFF2F62FF, 0xFF1687F8, 0xFF0FA0DE, 0xFFFFFFFF};
 
     private Now() { }
 
@@ -126,6 +128,7 @@ final class Now {
         try { readFx(new JSONObject(json)); } catch (Exception e) { return; }
         prefs(a).edit().putString("fx", json).apply();
         if (held != null) return;                                    // 곧 그림과 함께 그림
+        PlaybackService.repaint();
         Widgets.push(a);
         Tiles.push(a);
     }
@@ -140,13 +143,16 @@ final class Now {
             ids = new String[p.length()]; names = new String[p.length()];
             for (int k = 0; k < p.length(); k++) { JSONObject x = p.getJSONObject(k); ids[k] = x.optString("id"); names[k] = x.optString("name"); }
         }
-        JSONArray c = o.optJSONArray("pal");
-        if (c != null && c.length() == pal.length) {
-            int[] v = new int[pal.length];
-            for (int k = 0; k < v.length; k++) v[k] = Color.parseColor(c.getString(k));
-            pal = v;
-        }
+        pal = colors(o.optJSONArray("pal"), pal);
+        gem = colors(o.optJSONArray("gem"), gem);
         glass = Math.max(0, Math.min(255, o.optInt("glass", 255)));
+    }
+
+    private static int[] colors(JSONArray c, int[] old) throws Exception {
+        if (c == null || c.length() != old.length) return old;
+        final int[] v = new int[old.length];
+        for (int k = 0; k < v.length; k++) v[k] = Color.parseColor(c.getString(k));
+        return v;
     }
 
     /** 음장 상태를 한마디로 (빠른 설정 · 위젯) */
