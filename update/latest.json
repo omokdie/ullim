@@ -1,15 +1,15 @@
 {
-  "version": "1.5.1",
-  "notes": "물 흐르듯 흐르는 재생바(배터리 절약 중에도) · 알림창의 재생바(누르면 그 자리로) · 노래 고르는 곳과 설정의 유리 효과를 은은하게 · 설정을 묶음별로 · 재생 화면의 막대 파형 없앰",
+  "version": "1.5.2",
+  "notes": "아래쪽 유리 막대에 뒤의 글자가 두 번 비치던 것을 한 번만, 자연스럽게 비치도록 고침 · 아이콘이 많은 화면을 더 가볍게",
   "windows": {
-    "url": "https://github.com/omokdie/ullim/releases/download/v1.5.1/Ullim-Setup-1.5.1.exe",
-    "sha256": "48673b837b09267d3aec802cdc60e37d2228dcecc8355ab28932ae2101743a00",
-    "size": 96471479
+    "url": "https://github.com/omokdie/ullim/releases/download/v1.5.2/Ullim-Setup-1.5.2.exe",
+    "sha256": "59684b4ea5982405a54d87b5c856b27d674a69bf8e3800cccec1bb9900b2a5a1",
+    "size": 96465292
   },
   "android": {
-    "url": "https://github.com/omokdie/ullim/releases/download/v1.5.1/Ullim-1.5.1.apk",
-    "sha256": "4b49aa0acdcb91fd10c3e01972b7f535a2ffeafd791a2e07ed45c80ea0590df8",
-    "size": 1266719,
-    "versionCode": 15
+    "url": "https://github.com/omokdie/ullim/releases/download/v1.5.2/Ullim-1.5.2.apk",
+    "sha256": "b9167755d00ca807e6ab079d1a4220f7ba1631a217bf22dad7301c132c26e6c9",
+    "size": 1267714,
+    "versionCode": 16
   }
 }
