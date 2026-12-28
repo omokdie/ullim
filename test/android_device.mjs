@@ -572,6 +572,17 @@ const T = {
     check('glass_flows_under', got.filter(g => g[0] < 9 || g[0] > h - 11).every(g => g[1].length === 1 && Math.abs(g[1][0] - g[0] - 1) <= 9), got);
     await c.p.ev("document.querySelectorAll('.glasstest').forEach(n => n.remove()); [__ullim.S.glass, __ullim.S.theme] = window.__was; __ullim.setGlassMode(); __ullim.applyTheme(); __ullim.go('home')"); await sleep(600); key('play');
   },
+  /** (실험) 설정 목록이 겹쳐 그려지는 까닭 */
+  async setlist(c) {
+    const css = t => c.p.ev(`(() => { let n = document.getElementById('xcss'); if (!n) { n = document.createElement('style'); n.id = 'xcss'; document.head.append(n); } n.textContent = ${JSON.stringify(t)}; })()`);
+    const see = async name => { await c.p.ev("__ullim.go('home')"); await sleep(3500); await c.p.ev("__ullim.go('set')"); await sleep(6000); shot(name); };
+    await launch(); await c.p.ev("__ullimCommand('pause')"); await see('x1-default'); await see('x1-again');
+    await css('#paneSet svg { display: none !important; }'); await see('x2-noicons'); await css('');
+    await css('#paneSet svg { shape-rendering: crispEdges; }'); await see('x3-crisp'); await css('');
+    await c.p.ev("(() => { const n = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); n.id = 'xone'; n.setAttribute('width', 2); n.setAttribute('height', 2); n.setAttribute('shape-rendering', 'crispEdges'); n.innerHTML = '<path d=\"M0 0h2v2z\" fill=\"#fff\"/>'; document.getElementById('paneSet').prepend(n); })()"); await see('x4-onecrisp'); console.log('   있음', await c.p.ev("!!document.getElementById('xone') && document.getElementById('xone').isConnected"));
+    sh(`echo '_ --gpu-rasterization-msaa-sample-count=0' > /data/local/tmp/webview-command-line; chmod 644 /data/local/tmp/webview-command-line; am force-stop ${PKG}`); await sleep(1500); c.p.close(); await launch(); c.p = await Page.open(20000); await sleep(2500); await see('x5-msaa0'); await see('x5-again');
+    sh(`rm -f /data/local/tmp/webview-command-line`);
+  },
   /** 자판이 올라오면 */
   async keyboard(c) {
     sh('settings put secure show_ime_with_hard_keyboard 1');      // 가상 기기에는 키보드가 달려 있는 셈이라, 이것이 없으면 화면 자판이 안 뜨는 판이 있음
