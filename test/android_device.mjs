@@ -447,7 +447,7 @@ const T = {
         const vw = +String(run('ffprobe', '-v', 'error', '-select_streams', 'v', '-show_entries', 'stream=width', '-of', 'csv=p=0', file)).trim().split('\n')[0], lw = size ? +size.split('x')[0] : +sh('wm size').match(/(\d+)x\d+/)[1], z = vw / lw;
         console.log('LAG', mode, '띄운 때', JSON.stringify(posts.map(t => Math.round(t - t0))), 'len', s[2], 'box', JSON.stringify([box.x, box.y, box.w, box.h]), 'video', vw, 'z', z.toFixed(3));
         let wall = null, k = b.indexOf('#VV1NSC0PET1ME2#');
-        if (k >= 0) { k += 16; const off = Number(b.readBigInt64LE(k + 4)), n = Number(b.readBigUInt64LE(k + 12)); wall = Array.from({ length: n }, (_, i) => (Number(b.readBigInt64LE(k + 20 + i * 8)) + off) / 1e6); }
+        if (k >= 0) { k += 16; const off = Number(b.readBigInt64LE(k + 4)), n = b.readUInt32LE(k + 12); wall = Array.from({ length: n }, (_, i) => (Number(b.readBigInt64LE(k + 16 + i * 8)) + off) / 1e6); }
         const x0 = Math.round((box.x - box.w / 2) * z), w = Math.round(box.w * z) & ~1, y = Math.round(box.y * z), wide = w * 4;      // 작은 화면에서는 넓혀서 끝을 잼
         const raw = run('ffmpeg', '-loglevel', 'error', '-i', file, '-vf', `crop=${w}:1:${x0}:${y}:exact=1,scale=${wide}:1:flags=bilinear`, '-fps_mode', 'passthrough', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'), sz = wide * 3;
         const xs = Array.from({ length: Math.floor(raw.length / sz) }, (_, f) => filled(Array.from({ length: wide }, (_, i) => { const o = f * sz + i * 3; return [raw[o], raw[o + 1], raw[o + 2]]; })));
