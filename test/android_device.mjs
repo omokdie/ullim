@@ -3,7 +3,7 @@
    화면(WebView)은 개발자 도구 연결(CDP)로, 시스템 쪽은 adb 로 본다. 개발자용 시스템 그림(google_apis)이라 배포용 APK 그대로도 들여다볼 수 있다.
    준비: adb root 가 되는 기기, /sdcard/Music 에 노래 몇 곡 (test/android_songs.sh) */
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 
 const PKG = 'kr.ullim.player', OUT = process.env.OUT || 'out';
 const [APK, OLD] = process.argv.slice(2);
@@ -385,18 +385,23 @@ const T = {
         poke(.225); await sleep(2500); const r = await song(); info.rest = [+grab(box).x.toFixed(4), +(r[1] / r[2]).toFixed(4)]; check('bar_card_rest', Math.abs(info.rest[0] - .225) < .012 && Math.abs(info.rest[1] - .225) < .01, info.rest); shot('32-bar-paused');      // 멈춘 채 막대를 누름
         key('play'); await sleep(1500); await settled(box); info.card_saving = await follow(box); check('bar_card_flows_saving', near(info.card_saving), info.card_saving);
         sh('cmd power set-mode 0'); await sleep(1500); await at(6); await sleep(2000); await settled(box);
-        // 영상으로: 장면마다 끝이 얼마씩 가는지
-        const t0 = now(); sh('rm -f /sdcard/bar.mp4; screenrecord --time-limit 7 --bit-rate 16000000 /sdcard/bar.mp4'); const t1 = now(); shot('33-bar-card');
-        try {
-          adb('pull', '/sdcard/bar.mp4', `${OUT}/bar.mp4`);
-          const x0 = Math.round(box.x - box.w / 2), run = (cmd, ...a) => execFileSync(cmd, a, { maxBuffer: 512e6, timeout: 60000 });
-          const raw = run('ffmpeg', '-loglevel', 'error', '-i', `${OUT}/bar.mp4`, '-vf', `crop=${box.w & ~1}:2:${x0}:${Math.round(box.y) - 1}`, '-fps_mode', 'passthrough', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'), w = box.w & ~1, size = w * 2 * 3;
-          const ts = String(run('ffprobe', '-v', 'error', '-select_streams', 'v', '-show_entries', 'frame=pts_time', '-of', 'csv=p=0', `${OUT}/bar.mp4`)).trim().split('\n').map(parseFloat);
-          const xs = Array.from({ length: Math.floor(raw.length / size) }, (_, f) => filled(Array.from({ length: w }, (_, i) => { const o = f * size + i * 3; return [raw[o], raw[o + 1], raw[o + 2]]; })));
-          const d = xs.slice(1).map((v, i) => [ts[i + 1] - ts[i], v - xs[i]]), sec = ts[xs.length - 1] - ts[0], go = d.filter(v => v[1] >= 0), sum = (l, i) => l.reduce((t, v) => t + v[i], 0), p = posts().filter(t => t > t0 && t < t1).length;
-          info.video = { frames: xs.length, sec: +sec.toFixed(1), px: +(xs[xs.length - 1] - xs[0]).toFixed(1), want: +(box.w / 60 * sec).toFixed(1), pace: +(sum(go, 1) / sum(go, 0) / (box.w / 60)).toFixed(3), most: +Math.max(...d.map(v => v[1])).toFixed(1), jump: +Math.max(...d.map(v => v[1] - box.w / 60 * v[0])).toFixed(1), back: +Math.min(...d.map(v => v[1])).toFixed(1), posts: p, xs: xs.filter((_, i) => i % 6 === 0).map(v => +v.toFixed(1)).join(' ') };
-          check('bar_card_smooth', info.video.frames > 12 && Math.abs(info.video.pace - 1) < .15 && info.video.jump < box.w * .02 && info.video.back > -box.w * .02, info.video);      // pace: 노래의 빠르기를 1 로 (다시 띄운 순간 물러난 장면은 빼고) · jump: 지난 장면부터 흐른 시간보다 더 간 만큼
-        } catch (e) { console.log('    (영상으로 못 봄)', String(e.message).slice(0, 300)); }
+        // 영상으로: 장면마다 끝이 얼마씩 가는지. 다시 띄운 알림은 어느 판에서나 열 장면쯤 뒤에 나옴 — 휴대폰에서는 0.1초쯤이지만 1초에 네 장 그리는 가상 기기(17)에서는 2 ~ 3초라, 그사이 기기가 멈칫하면 막대가 튄 것처럼 보임 → 세 번까지 찍어 봄
+        for (let k = 1; k <= 3; k++) {
+          const t0 = now(); sh('rm -f /sdcard/bar.mp4; screenrecord --time-limit 7 --bit-rate 16000000 /sdcard/bar.mp4'); const t1 = now(); shot('33-bar-card');
+          try {
+            adb('pull', '/sdcard/bar.mp4', `${OUT}/bar.mp4`);
+            const x0 = Math.round(box.x - box.w / 2), run = (cmd, ...a) => execFileSync(cmd, a, { maxBuffer: 512e6, timeout: 60000 });
+            const raw = run('ffmpeg', '-loglevel', 'error', '-i', `${OUT}/bar.mp4`, '-vf', `crop=${box.w & ~1}:2:${x0}:${Math.round(box.y) - 1}`, '-fps_mode', 'passthrough', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'), w = box.w & ~1, size = w * 2 * 3;
+            const ts = String(run('ffprobe', '-v', 'error', '-select_streams', 'v', '-show_entries', 'frame=pts_time', '-of', 'csv=p=0', `${OUT}/bar.mp4`)).trim().split('\n').map(parseFloat);
+            const xs = Array.from({ length: Math.floor(raw.length / size) }, (_, f) => filled(Array.from({ length: w }, (_, i) => { const o = f * size + i * 3; return [raw[o], raw[o + 1], raw[o + 2]]; })));
+            const d = xs.slice(1).map((v, i) => [ts[i + 1] - ts[i], v - xs[i]]), sec = ts[xs.length - 1] - ts[0], go = d.filter(v => v[1] >= 0), sum = (l, i) => l.reduce((t, v) => t + v[i], 0), p = posts().filter(t => t > t0 && t < t1).length;
+            info.video = { frames: xs.length, sec: +sec.toFixed(1), px: +(xs[xs.length - 1] - xs[0]).toFixed(1), want: +(box.w / 60 * sec).toFixed(1), pace: +(sum(go, 1) / sum(go, 0) / (box.w / 60)).toFixed(3), most: +Math.max(...d.map(v => v[1])).toFixed(1), jump: +Math.max(...d.map(v => v[1] - box.w / 60 * v[0])).toFixed(1), back: +Math.min(...d.map(v => v[1])).toFixed(1), posts: p, xs: xs.filter((_, i) => i % 6 === 0).map(v => +v.toFixed(1)).join(' ') };
+            const v = info.video, smooth = v.frames > 12 && Math.abs(v.pace - 1) < .15 && v.jump < box.w * .02 && v.back > -box.w * .02;      // pace: 노래의 빠르기를 1 로 (다시 띄운 순간 물러난 장면은 빼고) · jump: 지난 장면부터 흐른 시간보다 더 간 만큼
+            if (!smooth && k < 3) { console.log('    (고르지 않음 → 다시 찍음)', JSON.stringify(v)); await at(6); await sleep(3000); await settled(box); continue; }
+            check('bar_card_smooth', smooth, v);
+          } catch (e) { console.log('    (영상으로 못 봄)', String(e.message).slice(0, 300)); }
+          break;
+        }
         await at(8); await sleep(1500); await settled(box); info.card = await follow(box, 10); check('bar_card_flows', near(info.card), info.card);
         // 누르면 그 자리로 (스무 칸 가운데 열여섯째의 가운데 = 77.5%)
         await at(5); await sleep(2500); poke(.775); await sleep(1200); const q = await song(); info.seek = q[1]; check('bar_card_seeks', q[1] > 45 && q[1] < 50, q); shot('34-bar-seek');
@@ -424,54 +429,6 @@ const T = {
       } else await shut();
     }
     sh('cmd power set-mode 0'); sh('dumpsys battery reset'); await c.p.ev("__ullim.S.repeat = 'all'"); if (!await c.p.ev('__ullim.engine.deck.a.paused')) key('play');
-  },
-  /** (실험) 다시 띄운 알림이 화면에 나오기까지 얼마나 걸리는지, 무엇 때문인지 */
-  async lag(c) {
-    const at = s => c.p.ev(`__ullim.engine.deck.a.currentTime = ${s}`), now = () => +sh('date +%s%N') / 1e6;
-    if (SDK < 34) return;
-    await launch(); await c.p.ev("__ullim.closePlayer(); __ullim.go('home'); __ullim.S.repeat = 'one'; void __ullim.playIndex(0)"); await until(() => c.p.ev('!__ullim.engine.deck.a.paused && __ullim.engine.deck.a.currentTime > 1'), 15000);
-    await home(); key('pause'); await sleep(1500); await open(); const box = await until(() => btn('n_line'), 9000, 900); if (!check('lag_box', !!box)) return; shot('60-lag');
-    const x0 = Math.round(box.x - box.w / 2), w = box.w & ~1, run = (cmd, ...a) => execFileSync(cmd, a, { maxBuffer: 512e6, timeout: 80000 });
-    key('play'); await sleep(1500); console.log('LAG 시계', sh('date; date +%s%N; cat /proc/uptime').trim().split('\n').join(' | '), 'box', JSON.stringify([box.x, box.y, box.w]));
-    for (const mode of ['blur', 'noblur']) {
-      sh(`settings put global disable_window_blurs ${mode === 'blur' ? 0 : 1}`); await sleep(2500); await at(6); await sleep(4000); sh('dumpsys gfxinfo com.android.systemui reset');
-      const t0 = now(); sh('rm -f /sdcard/lag.mp4; screenrecord --time-limit 14 --bit-rate 16000000 /sdcard/lag.mp4'); const t1 = now(), s = await c.p.ev('[Date.now(), __ullim.engine.deck.a.currentTime, __ullim.engine.deck.a.duration]');
-      console.log('LAG', mode, 'gfx', sh('dumpsys gfxinfo com.android.systemui').split('\n').filter(l => /Total frames|Janky frames:|percentile|Number Slow/.test(l)).map(l => l.trim()).slice(0, 14).join(' · '));
-      const posts = sh('logcat -d -b events -v epoch').split('\n').filter(l => /notification_enqueue/.test(l) && l.includes(`${PKG},9,`)).map(l => +l.trim().split(/\s+/)[0] * 1000).filter(t => t > t0 - 9000 && t < t1);
-      console.log('LAG', mode, '띄운 때', JSON.stringify(posts.map(t => Math.round(t - t0))), '노래(처음 기준)', ((s[1] - (s[0] - t0) / 1000)).toFixed(3), 's0', t0.toFixed(0), 'len', s[2]);
-      const file = `${OUT}/lag-${mode}.mp4`; adb('pull', '/sdcard/lag.mp4', file); const b = readFileSync(file);
-      let wall = null, k = b.indexOf('#VV1NSC0PET1ME2#');
-      if (k >= 0) {
-        k += 16; console.log('LAG meta', b.subarray(k, k + 60).toString('hex')); const off = Number(b.readBigInt64LE(k + 4));
-        for (const [n, p] of [[Number(b.readBigUInt64LE(k + 12)), k + 20], [b.readUInt32LE(k + 12), k + 16]]) if (n > 2 && n < 5000 && p + n * 8 <= b.length) { const l = Array.from({ length: n }, (_, i) => (Number(b.readBigInt64LE(p + i * 8)) + off) / 1e6); if (l.every((v, i) => !i || v > l[i - 1]) && l[n - 1] - l[0] < 60000) { wall = l; break; } }
-      } else console.log('LAG meta 없음', b.indexOf('NSC0PET1ME'));
-      const raw = run('ffmpeg', '-loglevel', 'error', '-i', file, '-vf', `crop=${w}:2:${x0}:${Math.round(box.y) - 1}`, '-fps_mode', 'passthrough', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'), size = w * 2 * 3;
-      const ts = String(run('ffprobe', '-v', 'error', '-select_streams', 'v', '-show_entries', 'frame=pts_time', '-of', 'csv=p=0', file)).trim().split('\n').map(parseFloat);
-      const xs = Array.from({ length: Math.floor(raw.length / size) }, (_, f) => filled(Array.from({ length: w }, (_, i) => { const o = f * size + i * 3; return [raw[o], raw[o + 1], raw[o + 2]]; })));
-      // 카드 전체가 깜박이는지: 앞 장면과 얼마나 다른지 (0 ~ 255)
-      const g = run('ffmpeg', '-loglevel', 'error', '-i', file, '-vf', `crop=${w + 160}:420:${x0 - 80}:${Math.round(box.y) - 230},scale=32:16:flags=area,format=gray`, '-fps_mode', 'passthrough', '-f', 'rawvideo', '-');
-      const diff = xs.map((_, f) => { let d = 0; if (f) for (let i = 0; i < 512; i++) d += Math.abs(g[f * 512 + i] - g[(f - 1) * 512 + i]); return d / 512; });
-      const song0 = s[1] - (s[0] - t0) / 1000;      // t0 일 때 노래의 자리
-      console.log('LAG', mode, '장면', xs.length, wall ? wall.length : '시각 없음', '| 때(ms,t0부터):막대(초):밀림(초):바뀜');
-      const v = xs.map((x, i) => { const t = (wall && wall.length === xs.length ? wall[i] : t0 + ts[i] * 1000) - t0, bar = x / w * s[2], song = (song0 + t / 1000) % s[2]; return `${Math.round(t)}:${bar.toFixed(2)}:${(song - bar).toFixed(2)}:${diff[i].toFixed(1)}`; });
-      for (let i = 0; i < v.length; i += 12) console.log('LAG', mode, v.slice(i, i + 12).join('  '));
-      // 시스템 화면의 기록
-      const day = l => { const m = l.match(/^(\d\d)-(\d\d) (\d\d):(\d\d):(\d\d)\.(\d+)/); return m ? ((+m[3] * 60 + +m[4]) * 60 + +m[5]) * 1000 + +m[6].slice(0, 3) : -1; }, base = ((t0 / 1000 + (z => (z[0] === '-' ? -1 : 1) * (+z.slice(1, 3) * 3600 + +z.slice(3, 5) * 60))(sh('date +%z').trim())) % 86400) * 1000;
-      const log = sh('dumpsys activity service com.android.systemui/.SystemUIService buffers').split('\n').filter(l => /ullim|nflat/.test(l)).map(l => [day(l) - base, l]).filter(x => x[0] > -500 && x[0] < 13000);
-      console.log('LAG', mode, '시스템 화면 기록', log.length); for (const x of log.slice(0, 110)) console.log('LAG  ', Math.round(x[0]), x[1].slice(19, 230));
-      console.log('LAG', mode, 'top\n' + sh('top -b -n 2 -d 5 -H -m 16 -o TID,PID,%CPU,CMD,NAME').split('\n').slice(-18).join('\n'));
-      // 시스템 화면이 무엇을 하는지
-      const pid = sh('pidof com.android.systemui').trim().split(' ')[0], up = sh('cat /proc/uptime; date +%s%N').split('\n'), boot = +up[1] / 1e9 - +up[0].split(' ')[0];
-      const tr = sh('atrace -b 60000 -t 9 -a com.android.systemui view sysui am wm gfx 2>/dev/null').split('\n'), st = new Map(), done = []; console.log('LAG', mode, 'atrace 줄', tr.length, sh('cat /sys/kernel/tracing/trace_clock').trim());
-      for (const l of tr) {
-        const m = l.match(/^\s*(.+)-(\d+)\s+.*?\s(\d+\.\d+): tracing_mark_write: ([BE])(?:\|(\d+)(?:\|(.*))?)?/); if (!m) continue; const id = m[2]; if (m[4] === 'B') { if (m[5] !== pid) continue; if (!st.has(id)) st.set(id, []); st.get(id).push([+m[3], m[6], m[1]]); }
-        else { const q = st.get(id); if (q && q.length) { const e = q.pop(); done.push([e[0], (+m[3] - e[0]) * 1000, e[2].trim(), q.length, e[1]]); } }
-      }
-      done.sort((a, b) => a[0] - b[0]); const start = done.length ? done[0][0] : 0, p2 = sh('logcat -d -b events -v epoch').split('\n').filter(l => /notification_enqueue/.test(l) && l.includes(`${PKG},9,`)).map(l => +l.trim().split(/\s+/)[0]).slice(-5);
-      console.log('LAG', mode, '띄운 때(추적 시계)', p2.map(t => (t - boot - start).toFixed(3)).join(' '));
-      const sel = done.filter(d => d[1] > 25 && (d[3] < 3 || /otif|nflat|emote|pply/.test(d[4]))); console.log('LAG', mode, '긴 일', done.length, sel.length); for (const d of sel.slice(0, 170)) console.log('LAG  ', (d[0] - start).toFixed(3), Math.round(d[1]) + 'ms', d[2], '·'.repeat(d[3]) + String(d[4]).slice(0, 110));
-    }
-    sh('settings put global disable_window_blurs 0'); await shut(); await c.p.ev("__ullim.S.repeat = 'all'"); key('pause');
   },
   /** 빠른 설정 버튼 */
   async tiles(c) {
