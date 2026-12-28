@@ -572,16 +572,27 @@ const T = {
     check('glass_flows_under', got.filter(g => g[0] < 9 || g[0] > h - 11).every(g => g[1].length === 1 && Math.abs(g[1][0] - g[0] - 1) <= 9), got);
     await c.p.ev("document.querySelectorAll('.glasstest').forEach(n => n.remove()); [__ullim.S.glass, __ullim.S.theme] = window.__was; __ullim.setGlassMode(); __ullim.applyTheme(); __ullim.go('home')"); await sleep(600); key('play');
   },
-  /** (실험) 설정 목록이 겹쳐 그려지는 까닭 */
-  async setlist(c) {
-    const css = t => c.p.ev(`(() => { let n = document.getElementById('xcss'); if (!n) { n = document.createElement('style'); n.id = 'xcss'; document.head.append(n); } n.textContent = ${JSON.stringify(t)}; })()`);
-    const see = async name => { await c.p.ev("__ullim.go('home')"); await sleep(3500); await c.p.ev("__ullim.go('set')"); await sleep(6000); shot(name); };
-    await launch(); await c.p.ev("__ullimCommand('pause')"); await see('x1-default'); await see('x1-again');
-    await css('#paneSet svg { display: none !important; }'); await see('x2-noicons'); await css('');
-    await css('#paneSet svg { shape-rendering: crispEdges; }'); await see('x3-crisp'); await css('');
-    await c.p.ev("(() => { const n = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); n.id = 'xone'; n.setAttribute('width', 2); n.setAttribute('height', 2); n.setAttribute('shape-rendering', 'crispEdges'); n.innerHTML = '<path d=\"M0 0h2v2z\" fill=\"#fff\"/>'; document.getElementById('paneSet').prepend(n); })()"); await see('x4-onecrisp'); console.log('   있음', await c.p.ev("!!document.getElementById('xone') && document.getElementById('xone').isConnected"));
-    sh(`echo '_ --gpu-rasterization-msaa-sample-count=0' > /data/local/tmp/webview-command-line; chmod 644 /data/local/tmp/webview-command-line; am force-stop ${PKG}`); await sleep(1500); c.p.close(); await launch(); c.p = await Page.open(20000); await sleep(2500); await see('x5-msaa0'); await see('x5-again');
-    sh(`rm -f /data/local/tmp/webview-command-line`);
+  /** 아이콘이 많은 목록이 제대로 그려지는지: '어려운 선'이 한 화면에 여섯이면 웹뷰 124 부터 그 화면을 MSAA 로 그리고, 가상 기기(15 ~ 17)는 그때 조각들을 겹쳐 그림 (1.5.1 의 설정 목록).
+      아이콘을 뺀 화면(= 어려운 선이 없음)과 글자 자리가 같아야 함 */
+  async drawn(c) {
+    await launch(); key('pause'); await c.p.ev("__ullim.closePlayer(); (() => { const n = document.createElement('style'); n.id = 'drawntest'; n.textContent = '.noicons #scroller svg { visibility: hidden !important; }'; document.head.append(n); })()");
+    const icons = on => c.p.ev(`document.documentElement.classList.toggle('noicons', ${!on})`);
+    const box = q => c.p.ev(`(() => { const top = document.getElementById('topbar').getBoundingClientRect().bottom + 4, bot = document.getElementById('bnav').getBoundingClientRect().top - 110, r = [...document.querySelectorAll('${q}')].map(n => n.getBoundingClientRect()).filter(r => r.width && r.bottom > top && r.top < bot);
+      return [Math.min(...r.map(x => x.left)), top, Math.max(...r.map(x => x.right)), bot].map(v => Math.round(v * devicePixelRatio)); })()`);
+    const grab = (...boxes) => { const b = execFileSync('adb', ['exec-out', 'screencap'], { maxBuffer: 64e6, timeout: 60000 }), w = b.readUInt32LE(0), h = b.readUInt32LE(4), head = b.length - w * h * 4;
+      return boxes.map(([x0, y0, x1, y1]) => { const out = []; for (let y = y0; y < y1; y += 2) for (let x = x0; x < x1; x += 2) { const i = head + (y * w + x) * 4; out.push((b[i] + 2 * b[i + 1] + b[i + 2]) / 4); } return out; }); };
+    const off = (a, b) => +(a.filter((v, i) => Math.abs(v - b[i]) > 14).length / a.length * 100).toFixed(2);      // 달라진 자리 (%)
+    const look = async (name, ok) => {
+      const text = await box(name === 'set' ? '#paneSet .tt' : '#viewList .row .tx'), pics = await box(name === 'set' ? '#paneSet .setic svg' : '#viewList .row .grip svg');
+      await icons(false); await sleep(5000); const [t0, p0] = grab(text, pics); await icons(true); let d = [];
+      const good = await until(() => { const [t, p] = grab(text, pics); d = [off(t, t0), off(p, p0)]; return d[1] > 1 && d[0] < .5; }, 15000, 1500);
+      shot('72-' + name + (ok ? '' : '-hard')); console.log('  ', name, ok ? '' : '(어려운 선을 일부러 넣음)', '글자 자리 · 아이콘 자리가 달라진 정도 %', d); if (ok) check('drawn_' + name, good, d);
+    };
+    await c.p.ev("__ullim.go('set')"); await look('set', true);
+    await c.p.ev('__ullim.showPlaylist(__ullim.pls[0]); __ullim.enterEdit()'); await sleep(1500); await look('pick', true); await c.p.ev('__ullim.exitEdit()');
+    // (임시) 시험이 정말 잡아내는지: 어려운 선 여섯을 넣어 봄
+    await c.p.ev(`__ullim.go('set'); (() => { const n = document.createElement('div'); n.id = 'hardlines'; n.innerHTML = '<svg viewBox="0 0 24 24" style="width:20px;height:20px;opacity:.99">' + '<path fill="none" stroke="#888" stroke-width="1.8" d="M5 9h14M5 15h14"/>'.repeat(6) + '</svg>'; document.getElementById('paneSet').after(n); })()`); await sleep(1500); await look('set', false);
+    await c.p.ev("document.getElementById('hardlines').remove(); document.getElementById('drawntest').remove(); __ullim.go('home')"); key('play');
   },
   /** 자판이 올라오면 */
   async keyboard(c) {

@@ -6,7 +6,7 @@ import { EQ_PRESETS, SOUND_PRESETS } from './presets.js';
 import { readTags, setTagFallback } from './tags.js';
 import { needsCodec, CodecSource, supported as codecSupported, probe as codecProbe } from './codec.js';
 import { platform } from './platform.js';
-import { ICONS, icon } from './icons.js';
+import { ICONS, icon, solidIcon } from './icons.js';
 import { fetchLatest, isNewer } from './update.js';
 import { lens, setGlass, glassWhy, watchPower, isSaving, onSaving } from './glass.js';
 import { EASE, animate, drip, moving, onPace, reduced, springRun } from './motion.js';
@@ -3121,7 +3121,7 @@ function renderSetList() {
   const box = $('paneSet'), Y = SETV.sys, had = box.contains(document.activeElement) && document.activeElement.dataset.set;
   box.replaceChildren(...SETS.map(g => g.filter(s => !s.has || s.has(Y))).filter(g => g.length).map(g => el('div', { class: 'gc setcard' }, ...g.map(s =>
     el('button', { class: 'setrow', 'data-set': s.id, onclick: () => openSet(s.id) },
-      el('i', { class: 'setic', style: `--c:linear-gradient(140deg, ${s.c.join(', ')})` }, icon(s.ic)),
+      el('i', { class: 'setic', style: `--c:linear-gradient(140deg, ${s.c.join(', ')})` }, solidIcon(s.ic)),
       el('span', { class: 'tt' }, el('b', {}, s.name), el('small')), icon('chev', 'go'))))));
   setSums();
   if (had) { const b = box.querySelector(`[data-set="${had}"]`); if (b) b.focus({ preventScroll: true }); }
