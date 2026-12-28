@@ -2515,15 +2515,15 @@ function artSwap(dir, dx = 0) {
   animate(plArt, [at(`translateX(${dir * far + dx}px) scale(.94)`, 0), at('none', 1)], phone ? go : { duration: 420, easing: EASE.move });
   animate(document.querySelector('.pl-meta'), [{ opacity: 0, transform: `translateX(${dir * 22}px)` }, { opacity: 1, transform: 'none' }], { duration: 360, easing: EASE.out });
 }
-/** 재생 화면 배경: 새 색의 층을 위에 겹쳐 서서히 (두 층의 투명도만 바뀜) */
-function paintPlayerBg() {
+/** 재생 화면 배경: 새 색의 층을 위에 겹쳐 서서히 (두 층의 투명도만 바뀜). now: 화면의 밝고 어두움이 바뀔 때처럼 한 번에 */
+function paintPlayerBg(now) {
   const [a, b] = $('plBg').children, cur = a.__on ? a : b, nxt = cur === a ? b : a, three = lights(), c = three.join();
   if (cur.__on && cur.__c === c) return;
   nxt.__c = c; nxt.__on = true; cur.__on = false;
   ['--c', '--c2', '--c3'].forEach((k, i) => nxt.style.setProperty(k, three[i]));
   nxt.style.zIndex = 1; cur.style.zIndex = 0; nxt.style.opacity = 1;
   const done = () => { if (nxt.__on) cur.style.opacity = 0; };
-  if (PL.open && uiOn()) animate(nxt, [{ opacity: 0 }, { opacity: 1 }], { duration: 650, easing: 'steps(20)', calm: true }).then(done); else done();      // 온 화면을 겹쳐 칠하는 일이라 화면 갱신마다(60 ~ 120번) 말고 1초에 30번쯤만
+  if (!now && PL.open && uiOn()) animate(nxt, [{ opacity: 0 }, { opacity: 1 }], { duration: 650, easing: 'steps(20)', calm: true }).then(done); else done();      // 온 화면을 겹쳐 칠하는 일이라 화면 갱신마다(60 ~ 120번) 말고 1초에 30번쯤만
 }
 /** 가사 칸은 하나: PC 가사 화면 ↔ 재생 화면의 가사 탭 사이를 옮겨 다닌다 */
 function hostLyrics() {
@@ -3744,13 +3744,15 @@ function applyTint() {
   for (const { style: st } of [plBox, $('pip')]) { ['--t1', '--t2', '--t3'].forEach((k, i) => st.setProperty(k, g[i])); st.setProperty('--tint', a); st.setProperty('--tint2', b); st.setProperty('--tint-ink', inkFor(g)); }
   WAVE.colors(a, b, dark ? 'rgba(255, 255, 255, .24)' : 'rgba(20, 24, 34, .17)', dark ? '#ffffff' : a);
 }
+/** 강조 색 · 밝고 어두움이 바뀜 → 배경의 빛까지 그에 맞춰 (빛의 밝기는 화면의 밝고 어두움을 따름) */
+function relight() { applyAccent(); applyTint(); clearTimeout(ambT); ambT = 0; paintAmbient(); if (P.colorSet) paintPlayerBg(true); }
 function applyTheme() {
   const theme = isDark() ? 'dark' : 'light', root = document.documentElement;
   if (root.dataset.theme && root.dataset.theme !== theme) {      // 색이 모두 바뀌는 순간: 하나씩 물들이면 0.2초 동안 장면마다 온 화면을 다시 그리므로 한 번에
     root.classList.add('swap'); requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove('swap')));
   }
   root.dataset.theme = theme; vizColor = '';
-  applyAccent(); applyTint(); if (!ambT) paintAmbient();
+  relight();
   const logo = theme === 'dark' ? 'img/icon-dark.png' : 'img/icon.png';     // 로고 바탕: 밝은 화면 흰색 · 어두운 화면 검정
   document.querySelectorAll('.brand img, link[rel=icon]').forEach(n => { if (n.tagName === 'LINK') n.href = logo; else if (!n.src.endsWith(logo)) n.src = logo; });
   if (platform.opt) platform.opt('sysTheme', S.theme === 'system');
@@ -3758,7 +3760,7 @@ function applyTheme() {
   if (NAV.view === 'eq') drawCurve();
 }
 mqDark.addEventListener('change', () => { if (S.theme === 'system' && phoneNight == null) applyTheme(); });
-if (platform.systemColor) platform.systemColor(c => { if (c === SYS.color) return; SYS.color = c; if (S.accent === 'system') { applyAccent(); applyTint(); if (!ambT) paintAmbient(); if (NAV.view === 'eq') drawCurve(); } if (NAV.view === 'set') renderSettings(); else SETV.dirty = true; });
+if (platform.systemColor) platform.systemColor(c => { if (c === SYS.color) return; SYS.color = c; if (S.accent === 'system') { relight(); if (NAV.view === 'eq') drawCurve(); } if (NAV.view === 'set') renderSettings(); else SETV.dirty = true; });
 // 폰 ↔ 넓은 화면 (창 크기 · 화면 회전 · 폴드 펼침)
 let lastNarrow = narrow(), lastPair = pair();
 function onLayout() {

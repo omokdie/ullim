@@ -116,8 +116,8 @@ input, select { font: inherit; color: inherit; }
 :root[data-glass="light"] .glass, :root[data-glass="rich"] .glass { -webkit-backdrop-filter: blur(16px) saturate(1.8); backdrop-filter: blur(16px) saturate(1.8); }
 /* 막대의 유리는 맨 뒤에 따로 깐 한 장(.gbg): 그 위의 글자 · 진행 막대 · 단추가 바뀔 때 유리까지 다시 계산하지 않게 */
 .gbg { position: absolute; z-index: -1; inset: 0; border-radius: inherit; pointer-events: none; }
-.pbar, .bnav { --muted: rgba(236, 239, 252, .8); }      /* 뒤에 밝은 그림이 지나가도 읽히게 조금 더 진한 글자 */
-:root[data-theme="light"] :is(.pbar, .bnav) { --muted: rgba(18, 24, 46, .78); }
+.pbar, .bnav { --muted: rgba(238, 241, 253, .86); text-shadow: 0 0 6px rgba(8, 12, 28, .55), 0 0 2px rgba(8, 12, 28, .4); }      /* 뒤에 밝은 그림이 지나가도 읽히게: 조금 더 진한 글자 + 글자 둘레의 옅은 그늘 */
+:root[data-theme="light"] :is(.pbar, .bnav) { --muted: rgba(18, 24, 46, .78); text-shadow: none; }
 .gc, .master, .macros, .fxgroup, .eqcurve { background: var(--gl); box-shadow: var(--gl-rim), var(--gl-in), var(--gl-drop); }
 /* 강조 색 글자: 두세 가지 색이 이어지는 그라데이션 */
 .gt, .ptile.playing .nm, .srow2.cur .t1, .scard.cur .t1, .row.cur .t1, .fx.on .fx-name, .pop-h b { background: var(--lit); -webkit-background-clip: text; background-clip: text; color: transparent; width: fit-content; max-width: 100%; }
