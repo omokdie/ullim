@@ -3,7 +3,7 @@
    화면(WebView)은 개발자 도구 연결(CDP)로, 시스템 쪽은 adb 로 본다. 개발자용 시스템 그림(google_apis)이라 배포용 APK 그대로도 들여다볼 수 있다.
    준비: adb root 가 되는 기기, /sdcard/Music 에 노래 몇 곡 (test/android_songs.sh) */
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 
 const PKG = 'kr.ullim.player', OUT = process.env.OUT || 'out';
 const [APK, OLD] = process.argv.slice(2);
@@ -385,7 +385,7 @@ const T = {
         poke(.225); await sleep(2500); const r = await song(); info.rest = [+grab(box).x.toFixed(4), +(r[1] / r[2]).toFixed(4)]; check('bar_card_rest', Math.abs(info.rest[0] - .225) < .012 && Math.abs(info.rest[1] - .225) < .01, info.rest); shot('32-bar-paused');      // 멈춘 채 막대를 누름
         key('play'); await sleep(1500); await settled(box); info.card_saving = await follow(box); check('bar_card_flows_saving', near(info.card_saving), info.card_saving);
         sh('cmd power set-mode 0'); await sleep(1500); await at(6); await sleep(2000); await settled(box);
-        // 영상으로: 장면마다 끝이 얼마씩 가는지. 다시 띄운 알림은 어느 판에서나 열 장면쯤 뒤에 나옴 — 휴대폰에서는 0.1초쯤이지만 1초에 네 장 그리는 가상 기기(17)에서는 2 ~ 3초라, 그사이 기기가 멈칫하면 막대가 튄 것처럼 보임 → 세 번까지 찍어 봄
+        // 영상으로: 장면마다 끝이 얼마씩 가는지. 다시 띄운 알림은 기기가 느릴수록 늦게 나옴(한 장에 0.24초 걸리는 17 가상 기기에서는 2 ~ 3초, 화면을 작게 해서 0.05초로 줄이면 0.6초 안팎으로 고르게) → 그사이 기기가 멈칫하면 막대가 튄 것처럼 보이므로 세 번까지 찍어 봄
         for (let k = 1; k <= 3; k++) {
           const t0 = now(); sh('rm -f /sdcard/bar.mp4; screenrecord --time-limit 7 --bit-rate 16000000 /sdcard/bar.mp4'); const t1 = now(); shot('33-bar-card');
           try {
@@ -404,7 +404,7 @@ const T = {
         }
         await at(8); await sleep(1500); await settled(box); info.card = await follow(box, 10); check('bar_card_flows', near(info.card), info.card);
         // 누르면 그 자리로 (스무 칸 가운데 열여섯째의 가운데 = 77.5%)
-        await at(5); await sleep(2500); poke(.775); await sleep(1200); const q = await song(); info.seek = q[1]; check('bar_card_seeks', q[1] > 45 && q[1] < 50, q); shot('34-bar-seek');
+        await at(5); await sleep(2500); let q; for (let k = 0; k < 3; k++) { poke(.775); if (await until(async () => (q = await song())[1] > 45 && q[1] < 53, 2500, 400)) break; } info.seek = q[1]; check('bar_card_seeks', q[1] > 45 && q[1] < 53, q); shot('34-bar-seek');      // (다시 띄우는 사이에 누르면 듣지 않음 → 사람처럼 한 번 더)
         // 접은 알림에서도
         await at(3); key('pause'); await sleep(2000); const fold = ui().filter(n => n.id === 'android:id/expand_button').find(n => Math.abs(n.y - box.y) < box.w); if (fold) { tap(fold); await sleep(2500); }
         const small = btn('n_line'); if (small && Math.abs(small.y - box.y) > 8) { key('play'); await sleep(1500); await settled(small); info.small = await follow(small, 5); check('bar_small_flows', near(info.small), info.small); shot('35-bar-small'); } else { console.log('    (접은 알림을 못 봄)', !!fold, small && [small.y, box.y]); key('play'); await sleep(1500); }
@@ -413,13 +413,13 @@ const T = {
           await at(3); await sleep(800); const y = Math.round((small || box).y) - 60; const wide = +sh('wm size').match(/(\d+)x\d+/)[1]; await sleep(1700);
           // 손짓: 16+ 는 나눠서 끌면 늘 치워짐. 14 · 15 의 가상 기기는 천천히 끌면 제자리로 돌아가고 빠르게 쓸어도 넷에 하나쯤만 알아챔(카드는 손가락을 따라옴) → 여러 번 해 보고, 그래도 안 되면 건너뜀
           const drag = (a, b, n = 14) => sh([`input motionevent DOWN ${Math.round(wide * a)} ${y}`, ...Array.from({ length: n }, (_, i) => `input motionevent MOVE ${Math.round(wide * (a + (b - a) * (i + 1) / n))} ${y}`), `input motionevent UP ${Math.round(wide * b)} ${y}`].join('; '));
-          const flick = (a, b) => sh(`input swipe ${Math.round(wide * a)} ${y} ${Math.round(wide * b)} ${y} 300`), ways = [() => drag(.16, .95), () => flick(.16, .97), () => drag(.84, .05), () => flick(.84, .03)], tries = SDK >= 36 ? ways : Array.from({ length: 10 }, (_, i) => ways[i % 2 * 2 + 1]);
+          const flick = (a, b) => sh(`input swipe ${Math.round(wide * a)} ${y} ${Math.round(wide * b)} ${y} 300`), ways = [() => drag(.16, .95), () => flick(.16, .97), () => drag(.84, .05), () => flick(.84, .03)], tries = SDK >= 36 ? [...ways, ...ways] : Array.from({ length: 10 }, (_, i) => ways[i % 2 * 2 + 1]);
           let off = false; for (const go of tries) { info.swipes = (info.swipes || 0) + 1; go(); if (off = await until(() => !recs().length, 3000, 400)) break; }
           if (!off && SDK < 36) console.log('    (밀어서 치우기를 가상 기기가 못 알아챔 — 건너뜀)');
           else if (!check('bar_card_swipes_away', off, [recs().map(b => b.slice(0, 300)), sh('logcat -d -b events').split('\n').filter(l => /notification_(cancel|canceled|enqueue)/.test(l) && l.includes(PKG)).slice(-6)])) shot('36-bar-swipe');
           else { await sleep(9000); check('bar_card_stays_away', !recs().length && await c.p.ev('!__ullim.engine.deck.a.paused'), recs().map(b => b.slice(0, 300))); key('next'); check('bar_card_comes_back', await until(own, 8000, 600), ids(recs())); }
         }
-        await shut(); if (!await until(own, 4000, 500)) key('next');
+        await shut(); key('next'); await until(own, 8000, 600);      // 밀어서 치운 것이 늦게 먹혔더라도 다시 나오게
         // 알림창이 닫혀 있을 때 얼마나 자주 다시 띄우고, 그 값이 얼마인지 (시스템 화면의 CPU 까지)
         const sysui = () => { const f = sh(`cat /proc/${sh('pidof com.android.systemui').trim().split(' ')[0]}/stat`), v = f.slice(f.lastIndexOf(')') + 2).split(' '); return (+v[11] + +v[12]) * 10; };
         const idle = async ms => { const t = now(), a = [cpu(), sysui()]; await sleep(ms); const b = [cpu(), sysui()], s = (now() - t) / 1000; return { posts: posts().filter(v => v > t).length, app: +((b[0] - a[0]) / 10 / s).toFixed(1), systemui: +((b[1] - a[1]) / 10 / s).toFixed(1), sec: +s.toFixed(1) }; };
@@ -429,44 +429,6 @@ const T = {
       } else await shut();
     }
     sh('cmd power set-mode 0'); sh('dumpsys battery reset'); await c.p.ev("__ullim.S.repeat = 'all'"); if (!await c.p.ev('__ullim.engine.deck.a.paused')) key('play');
-  },
-  /** (실험) 다시 띄운 알림이 화면에 나오기까지: 화면을 작게 해서 한 장 그리는 시간을 줄이면 함께 줄어드는지 */
-  async lag(c) {
-    const at = s => c.p.ev(`__ullim.engine.deck.a.currentTime = ${s}`), now = () => +sh('date +%s%N') / 1e6;
-    if (SDK < 34) return;
-    await launch(); await c.p.ev("__ullim.closePlayer(); __ullim.go('home'); __ullim.S.repeat = 'one'; void __ullim.playIndex(0)"); await until(() => c.p.ev('!__ullim.engine.deck.a.paused && __ullim.engine.deck.a.currentTime > 1'), 15000);
-    await home();
-    for (const [mode, size, dens] of [['full'], ['half', '540x1200', 210], ['third', '360x800', 140], ['quarter', '270x600', 105]]) {
-      try {
-        await shut(); if (size) { sh(`wm size ${size}`); sh(`wm density ${dens}`); await sleep(6000); await wake(); await home(); }
-        key('pause'); await sleep(2500); await open(); const box = await until(() => btn('n_line'), 15000, 900); if (!check('lag_box_' + mode, !!box, ui().map(n => n.id).filter(Boolean).slice(0, 30))) { shot('60-lag-' + mode); continue; }
-        key('play'); await sleep(1500); await at(6); await sleep(5000);
-        const t0 = now(); sh('rm -f /sdcard/lag.mp4; screenrecord --time-limit 16 --bit-rate 12000000 /sdcard/lag.mp4'); const t1 = now(), s = await c.p.ev('[Date.now(), __ullim.engine.deck.a.currentTime, __ullim.engine.deck.a.duration]'); shot('60-lag-' + mode);
-        const posts = sh('logcat -d -b events -v epoch').split('\n').filter(l => /notification_enqueue/.test(l) && l.includes(`${PKG},9,`)).map(l => +l.trim().split(/\s+/)[0] * 1000).filter(t => t > t0 - 9000 && t < t1);
-        const file = `${OUT}/lag-${mode}.mp4`, run = (cmd, ...a) => execFileSync(cmd, a, { maxBuffer: 512e6, timeout: 80000 }); adb('pull', '/sdcard/lag.mp4', file); const b = readFileSync(file);
-        const vw = +String(run('ffprobe', '-v', 'error', '-select_streams', 'v', '-show_entries', 'stream=width', '-of', 'csv=p=0', file)).trim().split('\n')[0], lw = size ? +size.split('x')[0] : +sh('wm size').match(/(\d+)x\d+/)[1], z = vw / lw;
-        console.log('LAG', mode, '띄운 때', JSON.stringify(posts.map(t => Math.round(t - t0))), 'len', s[2], 'box', JSON.stringify([box.x, box.y, box.w, box.h]), 'video', vw, 'z', z.toFixed(3));
-        let wall = null, k = b.indexOf('#VV1NSC0PET1ME2#');
-        if (k >= 0) { k += 16; const off = Number(b.readBigInt64LE(k + 4)), n = b.readUInt32LE(k + 12); wall = Array.from({ length: n }, (_, i) => (Number(b.readBigInt64LE(k + 16 + i * 8)) + off) / 1e6); }
-        const x0 = Math.round((box.x - box.w / 2) * z), w = Math.round(box.w * z) & ~1, y = Math.round(box.y * z), wide = w * 4;      // 작은 화면에서는 넓혀서 끝을 잼
-        const raw = run('ffmpeg', '-loglevel', 'error', '-i', file, '-vf', `crop=${w}:1:${x0}:${y}:exact=1,scale=${wide}:1:flags=bilinear`, '-fps_mode', 'passthrough', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'), sz = wide * 3;
-        const xs = Array.from({ length: Math.floor(raw.length / sz) }, (_, f) => filled(Array.from({ length: wide }, (_, i) => { const o = f * sz + i * 3; return [raw[o], raw[o + 1], raw[o + 2]]; })));
-        const song0 = s[1] - (s[0] - t0) / 1000;
-        console.log('LAG', mode, '장면', xs.length, wall ? wall.length : '시각 없음');
-        const v = xs.map((x, i) => { const t = (wall && wall[i] || 0) - t0, bar = x / wide * s[2], song = (song0 + t / 1000) % s[2]; return `${Math.round(t)}:${bar.toFixed(2)}:${(song - bar).toFixed(2)}:0`; });
-        for (let i = 0; i < v.length; i += 12) console.log('LAG', mode, v.slice(i, i + 12).join('  '));
-        // 누르기: 알림이 다시 띄워지는 사이에 눌러도 듣는지 (앞 누르기로 자리가 바뀐 뒤 10초는 다시 띄우지 않으므로 그 뒤에)
-        if (SDK >= 36 && (mode === 'full' || mode === 'third')) {
-          const got = [];
-          for (let i = 0; i < 7; i++) {
-            await at(4); await sleep(11500 + Math.round(Math.random() * 3500)); const f = i % 2 ? .775 : .575; sh(`input tap ${Math.round(box.x - box.w / 2 + box.w * f)} ${Math.round(box.y)}`);
-            const ok = await until(() => c.p.ev(`Math.abs(__ullim.engine.deck.a.currentTime - ${f * 60}) < 4`), 3000, 150); got.push(ok ? 1 : 0);
-          }
-          console.log('LAG', mode, '누르기', got.join(''));
-        }
-      } catch (e) { console.log('LAG', mode, '못 잼', String(e.stack || e).slice(0, 400)); }
-    }
-    sh('wm size reset; wm density reset'); await sleep(4000); await shut(); await c.p.ev("__ullim.S.repeat = 'all'"); key('pause');
   },
   /** 빠른 설정 버튼 */
   async tiles(c) {
