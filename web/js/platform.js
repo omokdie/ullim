@@ -117,6 +117,8 @@ function androidPlatform() {
   W.__ullimFold = o => { try { setFold(typeof o === 'string' ? JSON.parse(o) : o); } catch (e) { /* noop */ } };
   W.__ullimPipFail = () => { for (const f of pipFns) { try { f(false, true); } catch (e) { console.warn(e); } } };
   W.__ullimTile = r => { for (const f of tileFns) { try { f(r); } catch (e) { /* noop */ } } };
+  const sysFns = [];
+  W.__ullimSys = () => { for (const f of sysFns) { try { f(); } catch (e) { /* noop */ } } };
   W.__ullimPip = on => { for (const f of pipFns) { try { f(!!on); } catch (e) { console.warn(e); } } };
   W.__ullimPalette = c => { for (const f of colorFns) { try { f(c || null); } catch (e) { /* noop */ } } };
   W.__ullimNight = on => { for (const f of nightFns) { try { f(!!on); } catch (e) { console.warn(e); } } };
@@ -158,6 +160,7 @@ function androidPlatform() {
     pip: has('pip') && json('sys', {}).pip ? { enter: () => { try { A.pip('enter'); } catch (e) { /* noop */ } }, auto: v => { try { A.pip(v ? 'auto' : 'manual'); } catch (e) { /* noop */ } } } : null,
     onPip: f => pipFns.push(f),
     onTile: f => tileFns.push(f),
+    onSys: f => sysFns.push(f),
     // 휴대폰이 어두운 화면인지 (안드로이드 10+). 웹뷰의 prefers-color-scheme 는 앱의 바탕 테마만 봐서 휴대폰 설정을 따라가지 않음
     // 지금 값(모르면 null)을 돌려주고, 바뀌면 f 로 알림
     night: f => { nightFns.push(f); const n = json('sys', {}).night; return n == null ? null : !!n; },

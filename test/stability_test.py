@@ -60,6 +60,14 @@ with sync_playwright() as p:
     e = pg.evaluate('({i: __ullim.P.index, playing: !__ullim.engine.deck.a.paused, ext: __ullim.STAB.ext})')
     check('track_change_not_external', a['ext'] == 1 and e['ext'] == 1 and a['playing'] and e['playing'] and e['i'] == 0, {'next': a, 'ended': e})
 
+    # 곡이 막 끝난 순간('ended' 가 오기 직전)에 누른 재생 단추 = 멈춤 → 다음 곡에서 멈춰 있음 (가상 기기 15 에서 알림의 단추를 누른 것이 사라졌음)
+    pg.evaluate("() => { const a = __ullim.engine.deck.a; a.addEventListener('pause', () => __ullimCommand('toggle'), { once: true, capture: true }); a.currentTime = a.duration - 0.4; }"); time.sleep(2.0)
+    q = '({i: __ullim.P.index, playing: !__ullim.engine.deck.a.paused, shown: document.body.classList.contains("playing"), at: __ullim.engine.deck.a.currentTime})'
+    h = pg.evaluate(q); check('pause_at_the_end', h['i'] == 1 and not h['playing'] and not h['shown'] and h['at'] < 0.1, h)
+    pg.evaluate("__ullimCommand('toggle')"); time.sleep(0.8); h = pg.evaluate(q); check('plays_after_that', h['i'] == 1 and h['playing'] and h['shown'], h)
+    pg.evaluate("() => { const a = __ullim.engine.deck.a; a.addEventListener('pause', () => { __ullimCommand('toggle'); __ullimCommand('next'); }, { once: true, capture: true }); a.currentTime = a.duration - 0.4; }"); time.sleep(2.0)
+    h = pg.evaluate(q); check('next_after_pause_plays', h['i'] == 0 and h['playing'] and h['shown'], h)
+
     # 오디오 엔진이 멈추면 다시 깨움
     pg.evaluate('__ullim.engine.ctx.suspend()'); time.sleep(1.2)
     w = pg.evaluate('({state: __ullim.engine.ctx.state, n: __ullim.STAB.ctx})')

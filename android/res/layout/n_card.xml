@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- '울림 모양' 재생 알림 · 접었을 때 (시스템이 내주는 높이 48dp): 그림 · 제목 · 재생 · 다음 -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background" android:layout_width="match_parent" android:layout_height="48dp">
+    <ImageView android:id="@+id/w_bg" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" android:src="@drawable/n_bg" android:tint="@color/w_bg" android:importantForAccessibility="no" />
+    <LinearLayout
+        android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center_vertical" android:orientation="horizontal" android:paddingStart="4dp" android:paddingEnd="4dp">
+        <ImageView
+            android:id="@+id/w_art" android:layout_width="40dp" android:layout_height="40dp"
+            android:scaleType="centerCrop" android:src="@drawable/w_noart" android:contentDescription="재생 화면 열기" />
+        <LinearLayout
+            android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="10dp" android:layout_marginEnd="6dp" android:layout_weight="1" android:orientation="vertical">
+            <TextView
+                android:id="@+id/w_title" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:ellipsize="end" android:maxLines="1" android:text="@string/app_name" android:textColor="@color/w_text" android:textSize="14sp" android:textStyle="bold" android:includeFontPadding="false" />
+            <TextView
+                android:id="@+id/w_sub" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp"
+                android:ellipsize="end" android:maxLines="1" android:text="@string/w_empty" android:textColor="@color/w_sub" android:textSize="12sp" android:includeFontPadding="false" />
+        </LinearLayout>
+        <FrameLayout
+            android:id="@+id/w_play" android:layout_width="48dp" android:layout_height="48dp"
+            android:background="@drawable/w_press" android:contentDescription="재생">
+            <ImageView android:id="@+id/w_play_bg" android:layout_width="40dp" android:layout_height="40dp" android:layout_gravity="center" android:scaleType="fitXY" android:src="@drawable/w_pill" android:tint="@color/w_acc" android:importantForAccessibility="no" />
+            <ImageView android:id="@+id/w_play_ic" android:layout_width="24dp" android:layout_height="24dp" android:layout_gravity="center" android:src="@drawable/ic_n_play" android:tint="@color/w_on" android:importantForAccessibility="no" />
+        </FrameLayout>
+        <FrameLayout
+            android:id="@+id/w_next" android:layout_width="44dp" android:layout_height="48dp"
+            android:background="@drawable/w_press" android:contentDescription="다음 곡">
+            <ImageView android:id="@+id/w_next_ic" android:layout_width="22dp" android:layout_height="22dp" android:layout_gravity="center" android:src="@drawable/ic_n_next" android:tint="@color/w_text" android:importantForAccessibility="no" />
+        </FrameLayout>
+    </LinearLayout>
+</FrameLayout>

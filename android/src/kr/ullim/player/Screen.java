@@ -286,6 +286,7 @@ final class Screen {
             o.put("lockWidget", one >= 900);
             o.put("coverWidget", flip());
             o.put("tiles", v >= 33);
+            o.put("card", v >= 33 ? PlaybackService.canOwn(a) ? "ok" : "blocked" : "");
             o.put("handoff", v >= 37);
             o.put("haptic", true);
             o.put("eyeDropper", v >= 37 && eyeDropper().resolveActivity(a.getPackageManager()) != null);
@@ -327,7 +328,7 @@ final class Screen {
         static final Rational RATIO = new Rational(2, 1);
         static PictureInPictureParams params(Screen s) {
             final PictureInPictureParams.Builder b = new PictureInPictureParams.Builder().setAspectRatio(RATIO);
-            final RemoteAction play = act(s.a, Now.playing ? R.drawable.ic_n_pause : R.drawable.ic_n_play, Now.playing ? "일시정지" : "재생", "toggle");
+            final RemoteAction play = act(s.a, Widgets.glyph(), Now.playing ? "일시정지" : "재생", "toggle");
             final List<RemoteAction> l = Arrays.asList(act(s.a, R.drawable.ic_n_prev, "이전 곡", "prev"), play, act(s.a, R.drawable.ic_n_next, "다음 곡", "next"));
             if (Build.VERSION.SDK_INT < 37 || !V37.actions(b, l, play)) b.setActions(l);
             if (Build.VERSION.SDK_INT >= 31) V31.pip(s, b);

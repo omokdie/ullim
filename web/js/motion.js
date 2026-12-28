@@ -61,6 +61,21 @@ export function animate(el, frames, { duration = 260, easing = EASE.move, delay 
   return a.finished.then(() => a, () => null);
 }
 
+/* ---------- 물방울: 고른 자리를 알리는 유리알이 옮겨 갈 때 ----------
+   앞쪽 끝이 먼저 가고, 늘어난 뒤쪽 끝이 따라붙으며 살짝 눌렸다가 제 모양으로 돌아옴 */
+/** a → b: 유리알의 [왼쪽 끝, 오른쪽 끝] (vertical 이면 [위, 아래]), box: el 이 놓인 자리의 두 끝, cross: 줄이 바뀔 때 다른 방향으로 벌어진 거리. 모두 px */
+export function drip(el, a, b, box, { vertical = false, cross = 0, ms = 460 } = {}) {
+  const N = 26, w = box[1] - box[0], c = (box[0] + box[1]) / 2, gone = b[0] + b[1] - a[0] - a[1], k = Math.min(1, 1.4 * (b[1] - b[0]) / (Math.abs(gone) / 2 || 1)), frames = [];
+  for (let i = 0; i <= N; i++) {
+    const t = i / N, u = Math.max(0, (t - .1) / .9);
+    const lead = i === N ? 1 : 1 - Math.exp(-9 * t) * Math.cos(4.5 * t), lag = i === N ? 1 : 1 - Math.exp(-7 * u) * Math.cos(5.2 * u), tail = lead + (lag - lead) * k;      // k: 멀리 갈수록 덜 늘어나게
+    const p = a[0] + (b[0] - a[0]) * (gone >= 0 ? tail : lead), q = a[1] + (b[1] - a[1]) * (gone >= 0 ? lead : tail);
+    const s = (q - p) / w, thin = Math.max(.82, 1 - (vertical ? .07 : .26) * (s - 1)), go = (p + q) / 2 - c, side = cross * (1 - lead);
+    frames.push({ transform: vertical ? `translate(${side}px, ${go}px) scale(${thin}, ${s})` : `translate(${go}px, ${side}px) scale(${s}, ${thin})` });
+  }
+  return animate(el, frames, { duration: ms, easing: 'linear' });
+}
+
 /* ---------- 손을 놓은 뒤: 손가락의 속도를 이어받는 용수철 ----------
    값들을 미리 셈해 키프레임으로 넘기면 화면 갱신을 합성기가 맡는다 → 그 사이 자바스크립트가 바빠도(곡 바꾸기 · 그림 읽기) 끊기지 않음 */
 /** from → to (처음 속도 v: 1초에 얼마씩). { q: [1/60초마다의 값], ms } */

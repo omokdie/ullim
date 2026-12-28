@@ -8,15 +8,16 @@ import { needsCodec, CodecSource, supported as codecSupported, probe as codecPro
 import { platform } from './platform.js';
 import { ICONS, icon } from './icons.js';
 import { fetchLatest, isNewer } from './update.js';
-import { lens, setGlass, watchPower, isSaving, onSaving } from './glass.js';
-import { EASE, animate, moving, onPace, reduced, springRun } from './motion.js';
-import { tone, inkOn, mixHue, vivid } from './color.js';
+import { lens, setGlass, glassWhy, watchPower, isSaving, onSaving } from './glass.js';
+import { EASE, animate, drip, moving, onPace, reduced, springRun } from './motion.js';
+import { parse, vivid, paletteFor, tone, mixHue, inkOn, inkFor, ramp, chroma } from './color.js';
 import { waveBar } from './wave.js';
+import { flow } from './flow.js';
 import { thumb, peek, setSource as setThumbSource, setTagSink, forgetPending, fallbackStyle, bigArt, peekBig, setIdleHook } from './thumbs.js';
 import { autoSync, saveAnchors, applyAnchors } from './autosync.js';
 import { guessQuery, findOnline, searchList, fromRecord, cacheGet, cachePut, cacheDrop, toLyrics, decodeText, loadOverrides, communityFor, getById, sendFeedback, flushFeedback, REPO, LookupError, cacheShrink } from './lyrics.js';
 
-const VERSION = '1.4.0';
+const VERSION = '1.5.0';
 const $ = id => document.getElementById(id);
 const app = $('app');
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -76,6 +77,7 @@ const S = Object.assign({
   steady: true,   // 휴대폰: 다른 앱을 쓸 때 끊김 방지 (출력 버퍼 0.15초 — 엔진 아래 LATENCY)
 }, load(LS.set, {}));
 if (!S.eq || !S.eq.p) S.eq = DEF_EQ();
+S.accent = { mint: 'green', coral: 'sunset', amber: 'sunset' }[S.accent] || S.accent;      // 1.4.0 까지의 단색 이름 → 가장 가까운 그라데이션
 if (!S.fx) S.fx = {};
 const saveSettings = debounce(() => { store(LS.set, S); pushWidgets(); }, 400);
 let userPresets = load(LS.pre, []);
@@ -262,7 +264,7 @@ function memHint() {
   }, wait);
 }
 engine.addEventListener('chain', () => { memHint(); renderOutput(); });
-const P = { index: -1, xf: null, errors: 0, sleepAt: 0, sleepTimer: 0, sleepFading: false, artUrl: null, artBlob: null, dragging: false, pDragging: false, lastSave: 0, lastReal: null, noted: null, ready: 0, seekAt: 0, selfPause: -1e9 };
+const P = { index: -1, xf: null, errors: 0, sleepAt: 0, sleepTimer: 0, sleepFading: false, artUrl: null, artBlob: null, dragging: false, pDragging: false, lastSave: 0, lastReal: null, noted: null, ready: 0, seekAt: 0, selfPause: -1e9, hold: false };
 const isPlaying = () => P.index >= 0 && !engine.deck.a.paused;
 /** 앱이 스스로 멈추거나 곡을 바꾼다는 표시 — 그 밖의 'pause' 는 바깥(다른 앱 · 시스템)이 멈춘 것으로 센다 */
 const selfPause = () => { P.selfPause = performance.now(); };
@@ -358,7 +360,7 @@ function startCodec(deck, t, url) {
 
 async function playIndex(i, { autoplay = true, startAt = 0 } = {}) {
   if (i < 0 || i >= list.length) return;
-  endCrossfade();
+  endCrossfade(); P.hold = false;
   const deck = engine.deck, t = list[i];
   engine.resetGain(deck, 1);
   revokeBlob(deck);
@@ -471,11 +473,14 @@ function onEnded() {
     if (n == null || S.repeat === 'one') onPlayState(); else playIndex(n, { autoplay: false });
     return;
   }
-  if (S.repeat === 'one') { engine.deck.a.currentTime = 0; doPlay(); return; }
+  const hold = P.hold; P.hold = false;
+  if (S.repeat === 'one') { engine.deck.a.currentTime = 0; if (hold) onPlayState(); else doPlay(); return; }
   const n = nextIndex(true);
   if (n == null) { onPlayState(); return; }
-  playIndex(n);
+  playIndex(n, { autoplay: !hold });
 }
+/** 곡은 다 끝났는데 'ended' 가 아직 오지 않은 짧은 사이. 단추 · 알림은 아직 '재생 중'이므로 여기서 누른 것은 '멈춤' → 다음 곡을 준비만 해 두고 멈춤 (P.hold) */
+const ending = () => engine.deck.a.ended && document.body.classList.contains('playing');
 function togglePlay() {
   if (P.index < 0) {
     adoptShown();                                 // 아직 아무 곡도 안 틀었으면 보고 있는 플레이리스트를 재생
@@ -484,10 +489,11 @@ function togglePlay() {
   }
   const a = engine.deck.a;
   if (!a.getAttribute('src')) { playIndex(P.index); return; }
+  if (ending()) { P.hold = !P.hold; return; }
   if (a.paused) doPlay(); else { endCrossfade(); selfPause(); a.pause(); }
 }
-function play() { if (P.index < 0 || engine.deck.a.paused) togglePlay(); }
-function pause() { if (isPlaying()) { endCrossfade(); selfPause(); engine.deck.a.pause(); } }
+function play() { if (ending()) P.hold = false; else if (P.index < 0 || engine.deck.a.paused) togglePlay(); }
+function pause() { if (ending()) P.hold = true; else if (isPlaying()) { endCrossfade(); selfPause(); engine.deck.a.pause(); } }
 function next() { if (P.index < 0) adoptShown(); P.dir = 1; const n = nextIndex(false); if (n != null) playIndex(n); }
 function prev() {
   if (P.index < 0) adoptShown();   // 아직 아무 곡도 안 틀었으면 보고 있는 플레이리스트에서
@@ -561,17 +567,20 @@ function onTime() {
   if (now - (P.lastPush || 0) > 30000) { P.lastPush = now; pushNowPlaying(); }
 }
 onUi(v => { if (!v) stopClock(); else if (P.index >= 0) { updateTimeUI(true); syncLyrics(); startClock(); } });
-/* 시간 글자 · 진행 막대 · 가사 줄: 화면 갱신마다 보지 않고 '다음에 바뀔 때'(초 · 막대 한 칸 · 다음 가사 줄)에 맞춰 깨어남 → 1초에 1~4번 */
+/* 시간 글자 · 가사 줄: 화면 갱신마다 보지 않고 '다음에 바뀔 때'(초 · 다음 가사 줄)에 맞춰 깨어남 → 1초에 1~3번. 재생 막대는 js/flow.js */
 const TICK = { t: 0 };
+/** PC 의 시간 글자는 유리 막대 위라, 재생 막대의 걸음과 같은 장에서 바꿈 (FLOW 의 step — 늦어도 0.2초 안) */
+const timeInBar = () => !narrow() && BEAT.at > 0;
 function startClock() { if (!TICK.t && uiOn() && isPlaying()) TICK.t = setTimeout(clockTick, 16); }
-function stopClock() { clearTimeout(TICK.t); TICK.t = 0; }
+function stopClock() { clearTimeout(TICK.t); TICK.t = 0; FLOW.sync(); }
 function clockTick() {
   TICK.t = 0;
   if (!uiOn() || !isPlaying()) return;
-  updateTimeUI(); syncLyrics();
+  const own = timeInBar();
+  if (!own) updateTimeUI();
+  syncLyrics();
   const a = engine.deck.a, now = a.currentTime || 0, rate = a.playbackRate || 1;
-  let dt = Math.floor(now) + 1 - now + 0.012;                             // 초가 바뀔 때
-  if (!narrow() || PL.open) dt = Math.min(dt, 0.5);                       // 진행 막대 (폰의 미니 플레이어 선은 1초에 한 번이면 충분)
+  let dt = own ? 1 : Math.floor(now) + 1 - now + 0.012;                   // 초가 바뀔 때
   const ly = nextLyricAt(now);
   if (ly != null) dt = Math.min(dt, Math.max(0.02, ly - now + 0.01));     // 다음 가사 줄
   TICK.t = setTimeout(clockTick, clamp(dt / rate * 1000, 20, 1000));
@@ -679,7 +688,7 @@ async function loadArt(t) {
   const img = $('artImg'), tok = ++artTok;
   if (!t) { img.hidden = true; img.removeAttribute('src'); P.artUrl = null; P.artBlob = null; P.artKey = null; renderPlayerArt(); setAmbient(null); return; }
   const v0 = peek(t.key);
-  const colorOf = v => (v && v.url ? vivid(t.key, v.url).then(c => c || v.color) : Promise.resolve(null)).then(c => { if (tok === artTok) setAmbient(c); });
+  const colorOf = v => (v && v.url ? vivid(t.key, v.url).then(c => c || v.color) : Promise.resolve(null)).then(c => { if (tok === artTok) setAmbient(c, c && paletteFor(t.key)); });
   let dyed = null;
   if (v0) { if (v0.url) { img.src = v0.url; img.hidden = false; } dyed = colorOf(v0); }       // 아는 작은 그림 · 색은 바로 (큰 그림을 읽는 동안)
   const art = await getArt(t);
@@ -811,10 +820,12 @@ const WID = { t: 0, sig: '' };
 const WID_NAME = { phones: '헤드폰', bassup: '저음', clear: '선명', vocal: '보컬', night: '야간', eight: '8D' };      // 위젯의 좁은 칸에 맞춘 짧은 이름
 /** 위젯 색: 어두운 화면의 바탕 · 단추 · 강조 · 강조 위 글자, 밝은 화면의 같은 넷 */
 function widgetColors() {
-  const c = P.color || ACCENTS[S.accent] || (S.accent === 'system' ? SYS.color : S.accentColor) || ACCENTS.blue;
+  const c = P.color || ACC.c[1];
   const d = tone(c, 0.8, 0.86, 0.05, 0.14), l = tone(c, 0.46, 0.55, 0.05, 0.16);
   return [tone(c, 0.23, 0.25, 0.015, 0.035), tone(c, 0.34, 0.36, 0.02, 0.05), d, inkOn(d), tone(c, 0.955, 0.965, 0.006, 0.016), tone(c, 0.895, 0.91, 0.014, 0.032), l, inkOn(l)];
 }
+/** 위젯 · 알림의 재생 단추: 앱 안의 재생 버튼과 같은 그라데이션 세 색 + 그 위의 아이콘 색 */
+const widgetGem = () => { const g = (P.color && ramp(P.color)) || ACC.c; return [...g, inkFor(g)]; };
 /** 위젯 바탕의 진하기 */
 const WID_GLASS = { solid: 255, half: 190, glass: 110 };
 function pushWidgets(now) {                  // now: 곡이 바뀌어 색이 정해진 때 — 모으지 않고 바로
@@ -824,7 +835,7 @@ function pushWidgets(now) {                  // now: 곡이 바뀌어 색이 정
     WID.t = 0;
     const pick = [...new Set([SOUND_PRESETS[0], ...userPresets.slice(0, 3), ...['phones', 'bassup', 'clear', 'hall', 'vocal', 'night', 'eight'].map(findPreset)])];
     const cur = S.preset && findPreset(S.preset);
-    const o = { fxOn: !!S.fxOn, fx: activeFxCount(), preset: S.preset || '', presetName: cur ? cur.name : '', presets: pick.filter(Boolean).map(p => ({ id: p.id, name: WID_NAME[p.id] || p.name })), pal: widgetColors(), glass: WID_GLASS[S.widBg] || 255 };
+    const o = { fxOn: !!S.fxOn, fx: activeFxCount(), preset: S.preset || '', presetName: cur ? cur.name : '', presets: pick.filter(Boolean).map(p => ({ id: p.id, name: WID_NAME[p.id] || p.name })), pal: widgetColors(), gem: widgetGem(), glass: WID_GLASS[S.widBg] || 255 };
     const sig = JSON.stringify(o);
     if (sig !== WID.sig) { WID.sig = sig; platform.widgets(o); }
   };
@@ -905,17 +916,19 @@ function setPlayGlyph(playing, animate = true) {
    1.3.2 까지는 끝없이 도는 CSS 애니메이션이라, 그림이 그대로인 동안에도 합성기가 화면 주사율(초당 60~120번)로 깨어 있었음 → 0.4초짜리 시계로.
    휴대폰 재생 화면의 큰 단추는 화면을 만진 지 얼마 안 됐을 때 칸 사이를 부드럽게 잇고(css .soft), 가만히 두면 한 칸에 한 장만 그린다.
    미니 플레이어 · PC 재생 막대는 뒤가 비치는 유리라 한 장 한 장이 비싸서 늘 한 칸에 한 장 */
-const BEAT = { t: 0, n: 3, touch: -1e9 };
+const BEAT = { t: 0, n: 3, at: 0, len: 400, touch: -1e9 };
 function beat() {
   BEAT.t = 0;
   if (!PG.state || !uiOn() || isSaving() || reduced()) { stopBeat(); return; }
   BEAT.n = (BEAT.n + 1) % 4;
   const soft = PL.open && narrow() && performance.now() - BEAT.touch < 6000;
   for (const g of document.querySelectorAll('.pg.on')) { if (!g.offsetParent || g.matches('[aria-hidden] .pg')) continue; g.classList.toggle('soft', soft); g.dataset.b = BEAT.n; }
-  BEAT.t = setTimeout(beat, 400);
+  BEAT.at = performance.now();
+  FLOW.sync();                                           // 재생 막대도 같은 장에서 한 걸음 (js/flow.js)
+  BEAT.t = setTimeout(beat, BEAT.len);
 }
 function startBeat() { if (!BEAT.t) { BEAT.n = 3; beat(); } }
-function stopBeat() { clearTimeout(BEAT.t); BEAT.t = 0; for (const g of document.querySelectorAll('.pg[data-b]')) { delete g.dataset.b; g.classList.remove('soft'); } }
+function stopBeat() { clearTimeout(BEAT.t); BEAT.t = BEAT.at = 0; for (const g of document.querySelectorAll('.pg[data-b]')) { delete g.dataset.b; g.classList.remove('soft'); } }
 onUi(v => { if (v && PG.state) startBeat(); else stopBeat(); });
 onSaving(v => { if (!v && PG.state) startBeat(); });
 for (const ev of ['pointerdown', 'wheel']) window.addEventListener(ev, () => { BEAT.touch = performance.now(); }, { capture: true, passive: true });
@@ -967,27 +980,32 @@ function onPlayState() {
   pushPip();
   if (playing) { clearTimeout(restT); restT = 0; startViz(); stopClock(); startClock(); } else restSoon();
 }
-let progAt = 0, posAt = 0;
+let posAt = 0;
 const setText = (n, v) => { if (n.textContent !== v) n.textContent = v; };
-function updateTimeUI(force) {
+/** 지금 곡의 자리: at 초 · dur 초 · f 0~1 */
+function playPos() {
   const a = engine.deck.a, t = list[P.index];
-  const d = isFinite(a.duration) && a.duration > 0 ? a.duration : (t ? t.duration : 0);
-  const cur = P.index >= 0 ? a.currentTime || 0 : 0, frac = d ? clamp(cur / d, 0, 1) : 0;
-  const now = performance.now(), v = Math.round(frac * 1000);
-  if (!narrow()) {
-    // 유리 막대 안의 것이 바뀔 때마다 유리(흐림 · 굴절)를 다시 그려야 함 → 막대는 눈에 보일 만큼(1px ≈ 2/1000) 갔을 때, 글자는 초가 바뀔 때만
-    if (!P.dragging) { if (force || Math.abs(+seek.value - v) >= 2) { seek.value = v; paintRange(seek); } setText($('cur'), fmtTime(cur)); }
-    setText($('dur'), fmtTime(d));
-  } else if (!$('pbar').hasAttribute('aria-hidden') && (force || now - progAt > 900)) { progAt = now; $('pprogFill').style.transform = `scaleX(${frac.toFixed(4)})`; }   // 휴대폰 미니 플레이어 선: 1초에 한 번
-  if (PL.open && !P.pDragging) {
-    if (+pSeek.value !== v) pSeek.value = v;
-    WAVE.to(frac); setText($('pCur'), fmtTime(cur)); setText($('pDur'), fmtTime(d));
-  }
-  if (PIP.on) PIP.time(frac);
+  const dur = isFinite(a.duration) && a.duration > 0 ? a.duration : (t ? t.duration : 0), at = P.index >= 0 ? a.currentTime || 0 : 0;
+  return { at, dur, f: dur ? clamp(at / dur, 0, 1) : 0 };
+}
+/** 시간 글자는 여기서(초가 바뀔 때), 막대는 FLOW 가 흘려보냄. force: 자리 · 곡 · 화면이 바뀜 */
+function updateTimeUI(force) {
+  const a = engine.deck.a, { at: cur, dur: d, f } = playPos(), now = performance.now();
+  if (!narrow()) { if (!P.dragging) setText($('cur'), fmtTime(cur)); setText($('dur'), fmtTime(d)); }
+  if (PL.open && !P.pDragging) { setText($('pCur'), fmtTime(cur)); setText($('pDur'), fmtTime(d)); }
+  if (force || now - rangeAt > 5000) { rangeAt = now; syncRange(f); }
+  if (force) FLOW.sync();
   if ('mediaSession' in navigator && navigator.mediaSession.setPositionState && d && isPlaying() && (force || now - posAt > 10000)) {
     posAt = now;
     try { navigator.mediaSession.setPositionState({ duration: d, position: Math.min(cur, d), playbackRate: a.playbackRate || 1 }); } catch (e) { /* noop */ }
   }
+}
+/* 보이는 막대 밑에 겹친 투명한 range: 화면 낭독 · 누르기 · 방향키가 쓰므로 만지기 직전에 지금 자리로 맞추고, 그 밖에는 가끔만 */
+let rangeAt = 0;
+function syncRange(f = playPos().f) {
+  const v = Math.round(f * 1000);
+  if (!P.dragging && +seek.value !== v) seek.value = v;
+  if (!P.pDragging && +pSeek.value !== v) pSeek.value = v;
 }
 function toggleShuffle() { S.shuffle = !S.shuffle; order = []; saveSettings(); renderModes(); pushNowPlaying(); toast(S.shuffle ? '무작위 재생을 켰어요' : '무작위 재생을 껐어요'); if (PL.open && PL.tab === 'queue') renderQueue(); }
 function cycleRepeat() {
@@ -996,17 +1014,18 @@ function cycleRepeat() {
 }
 function bindSeek(r, dragKey, curId) {
   const wave = r === pSeek;
+  for (const e of ['pointerdown', 'keydown']) r.addEventListener(e, () => { if (!P[dragKey]) syncRange(); }, true);
   r.addEventListener('input', () => {
     if (!P[dragKey]) { P[dragKey] = true; if (wave) WAVE.hold(true); }
-    if (wave) { WAVE.to(r.value / 1000); startViz(); } else paintRange(r);
-    const a = engine.deck.a, d = isFinite(a.duration) ? a.duration : 0;
-    $(curId).textContent = fmtTime(r.value / 1000 * d);
+    if (wave) startViz();
+    FLOW.sync();
+    $(curId).textContent = fmtTime(r.value / 1000 * playPos().dur);
   });
   r.addEventListener('change', () => {
     const a = engine.deck.a, d = isFinite(a.duration) ? a.duration : 0;
     P[dragKey] = false;
     if (wave) WAVE.hold(false);
-    if (d) seekTo(r.value / 1000 * d);
+    if (d) seekTo(r.value / 1000 * d); else FLOW.sync();
   });
 }
 function renderTransport() {
@@ -1135,12 +1154,20 @@ let ambT = 0;
 function homeAmbient(wait = 0) {
   clearTimeout(ambT); ambT = 0;
   if (wait || SHEET.run) ambT = setTimeout(homeAmbient, wait || 400);
-  else document.documentElement.style.setProperty('--amb', P.color || 'var(--accent)');
+  else paintAmbient();
+}
+/** 배경에 번지는 빛 셋: 그림에서 뽑은 색들(모자라면 옆 색으로)을 화면 밝기에 맞춰 — 이 위에 유리가 놓임 */
+function paintAmbient() { lights().forEach((c, i) => document.documentElement.style.setProperty(['--amb', '--amb-b', '--amb-c'][i], c)); }
+function lights() {
+  const dark = isDark(), src = P.pal && P.pal.length ? P.pal : P.color ? [P.color] : ACC.c, gray = P.color && !src.some(c => chroma(c) > 0.018);
+  const three = gray ? [src[0], ACC.c[1], ACC.c[2]] : src.length > 2 ? src : src.length > 1 ? [src[0], src[1], mixHue(src[0], -34)] : [src[0], mixHue(src[0], 42), mixHue(src[0], -36)];
+  const lv = dark ? [[0.36, 0.5], [0.32, 0.46], [0.28, 0.42]] : [[0.8, 0.86], [0.83, 0.89], [0.84, 0.9]];
+  return three.map((c, i) => tone(c, ...lv[i], gray ? 0 : dark ? 0.07 : 0.05, gray ? 0.055 : dark ? 0.15 : 0.11));      // 흑백 그림: 은빛에 강조 색이 아주 옅게
 }
 /** 재생 화면 · 배경 색: 지금 곡 그림의 대표 색 */
-function setAmbient(color) {
+function setAmbient(color, pal = null) {
   if (P.color === (color || null) && P.colorSet) { paintPlayerBg(); return; }
-  P.color = color || null; P.colorSet = true;
+  P.color = color || null; P.pal = pal; P.colorSet = true;
   homeAmbient(PL.open && !PIP.on && uiOn() ? 1200 : 0);
   if (S.accent === 'album') applyAccent();
   applyTint(); paintPlayerBg(); pushWidgets(true);
@@ -1186,12 +1213,28 @@ function go(viewName, { pl = null, push = true, motion = null, at = 0 } = {}) {
   if (leave) enterView(v, motion != null ? motion : v === 'list' ? 'in' : from === 'list' && !push ? 'out' : 0, { ...leave, back }, at);
   backState();
 }
-/** 아래 메뉴 · 왼쪽 메뉴에서 고른 곳을 알리는 알약이 그 자리로 미끄러져 감 */
+/** 아래 메뉴 · 왼쪽 메뉴에서 고른 곳을 알리는 유리알이 물방울처럼 늘어나며 그 자리로 흘러감 */
 function navInd() {
-  for (const [nav, ind] of [['bnav', 'navInd'], ['snav', 'sideInd']]) {
-    const bs = [...$(nav).querySelectorAll('[data-go]')], i = bs.findIndex(b => b.classList.contains('on')), n = $(ind);
+  for (const [nav, ind, vertical] of [['bnav', 'navInd', false], ['snav', 'sideInd', true]]) {
+    const bs = [...$(nav).querySelectorAll('[data-go]')], i = bs.findIndex(b => b.classList.contains('on')), n = $(ind), was = +n.dataset.i;
+    const go = i >= 0 && was >= 0 && was !== i && uiOn() && !reduced() && (vertical ? n.offsetHeight : n.offsetWidth);
+    const m = go && new DOMMatrix(getComputedStyle(n).transform);                   // 아직 흘러가는 중이면 지금 그 모양에서 이어서
+    n.dataset.i = i;
     n.style.setProperty('--i', Math.max(0, i)); n.classList.toggle('off', i < 0);
+    if (!m) continue;
+    const at = bs[i][vertical ? 'offsetTop' : 'offsetLeft'] - bs[0][vertical ? 'offsetTop' : 'offsetLeft'], mid = (vertical ? m.m42 : m.m41) + go / 2, half = (vertical ? m.m22 : m.m11) * go / 2;
+    drip(n, [mid - half, mid + half], [at, at + go], [0, go], { vertical });
   }
+}
+/** 고르는 칸(탭 · 여러 값 가운데 하나): 앞 칸의 유리알이 새 칸으로 흘러감. 그동안만 본을 떠서 움직이고 멈춘 모습은 CSS 그대로 → 크기가 바뀌어도 어긋나지 않음 */
+function slidePill(box, was, now) {
+  if (!was || !now || was === now || !uiOn() || reduced() || !now.offsetWidth) return;
+  const ends = n => [n.offsetLeft, n.offsetLeft + n.offsetWidth], old = box.querySelector('.fly');
+  let from = ends(was), cross = was.offsetTop - now.offsetTop;
+  if (old) { const r = old.getBoundingClientRect(), b = box.getBoundingClientRect(); from = [r.left - b.left, r.right - b.left]; cross = r.top - b.top - now.offsetTop; old.remove(); }
+  const fly = el('i', { class: 'fly', 'aria-hidden': 'true', style: `left:${now.offsetLeft}px;top:${now.offsetTop}px;width:${now.offsetWidth}px;height:${now.offsetHeight}px;border-radius:${getComputedStyle(now).borderRadius}` });
+  box.prepend(fly); box.classList.add('flying');
+  drip(fly, from, ends(now), ends(now), { cross }).then(() => { if (!fly.isConnected) return; fly.remove(); box.classList.remove('flying'); });
 }
 /* 화면이 바뀌는 움직임 — 나가는 화면은 그 자리에 잠깐 떠 있다가 사라지고, 새 화면이 들어온다. 위치 · 투명도만 바꾸므로 다시 그리지 않음.
    폰: 옆으로 이어서 밀림 · 목록으로 들어가면 살짝 커지며. PC: 제자리에서 흐려지고 아래에서 살짝 떠오름.
@@ -1312,7 +1355,7 @@ function renderTopbar() {
   $('btnBack').hidden = v !== 'list';
   $('brandM').hidden = v !== 'home';
   $('tbTitle').textContent = v === 'list' ? shown.name : v === 'home' ? '' : TITLES[v];
-  $('btnAdd').hidden = $('btnFind').hidden = !(v === 'home' || v === 'list');
+  $('tbActs').hidden = $('btnAdd').hidden = $('btnFind').hidden = !(v === 'home' || v === 'list');
 }
 let heroBottom = 0;
 const mainEl = $('main'), topbarEl = $('topbar');
@@ -2425,7 +2468,9 @@ function setPlayerTab(tab) {
   const was = PL.tab, moved = PL.open && was !== tab && !SHEET.run && narrow() && !pair(), out = moved && !was && uiOn() && !reduced() && artGhost(), look = out && halt(plArt);
   PL.tab = tab;
   plBox.dataset.tab = tab || '';
-  document.querySelectorAll('[data-ptab]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.ptab === tab)));
+  const tabs = [...document.querySelectorAll('[data-ptab]')], one = t => tabs.find(b => b.dataset.ptab === t);
+  tabs.forEach(b => b.setAttribute('aria-selected', String(b.dataset.ptab === tab)));
+  if (PL.open && was !== tab && was && tab) slidePill(one(tab).parentElement, one(was), one(tab));
   if (tab === 'queue') renderQueue();
   hostLyrics();
   if (moved) {                                           // 그림 ↔ 목록 · 가사: 그림은 작아지며 사라지고, 새것은 자리에서 살짝 떠오름
@@ -2472,10 +2517,10 @@ function artSwap(dir, dx = 0) {
 }
 /** 재생 화면 배경: 새 색의 층을 위에 겹쳐 서서히 (두 층의 투명도만 바뀜) */
 function paintPlayerBg() {
-  const [a, b] = $('plBg').children, cur = a.__on ? a : b, nxt = cur === a ? b : a, c = P.color || '';
+  const [a, b] = $('plBg').children, cur = a.__on ? a : b, nxt = cur === a ? b : a, three = lights(), c = three.join();
   if (cur.__on && cur.__c === c) return;
   nxt.__c = c; nxt.__on = true; cur.__on = false;
-  nxt.style.setProperty('--c', c || 'var(--accent)');
+  ['--c', '--c2', '--c3'].forEach((k, i) => nxt.style.setProperty(k, three[i]));
   nxt.style.zIndex = 1; cur.style.zIndex = 0; nxt.style.opacity = 1;
   const done = () => { if (nxt.__on) cur.style.opacity = 0; };
   if (PL.open && uiOn()) animate(nxt, [{ opacity: 0 }, { opacity: 1 }], { duration: 650, easing: 'steps(20)', calm: true }).then(done); else done();      // 온 화면을 겹쳐 칠하는 일이라 화면 갱신마다(60 ~ 120번) 말고 1초에 30번쯤만
@@ -2641,7 +2686,12 @@ function switchEl(on, onChange, label) {
 function segmented(options, value, onChange) {
   const box = el('div', { class: 'seg', 'data-n': options.length });
   for (const [v, label] of options) {
-    box.append(el('button', { 'aria-pressed': String(v === value), onclick: () => { box.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', 'false')); box.querySelector(`[data-v="${CSS.escape(String(v))}"]`).setAttribute('aria-pressed', 'true'); onChange(v); }, 'data-v': String(v) }, label));
+    const b = el('button', { 'aria-pressed': String(v === value), 'data-v': String(v), onclick: () => {
+      const was = box.querySelector('[aria-pressed="true"]');
+      if (was) was.setAttribute('aria-pressed', 'false');
+      b.setAttribute('aria-pressed', 'true'); slidePill(box, was, b); onChange(v);
+    } }, label);
+    box.append(b);
   }
   return box;
 }
@@ -2919,7 +2969,8 @@ function drawCurve() {
   c.width = Math.round(w * dpr); c.height = Math.round(h * dpr);
   const g = c.getContext('2d'); g.scale(dpr, dpr);
   const cs = getComputedStyle(document.documentElement);
-  const accent = cs.getPropertyValue('--accent').trim(), line = cs.getPropertyValue('--line2').trim(), faint = cs.getPropertyValue('--faint').trim();
+  const line = cs.getPropertyValue('--line2').trim(), faint = cs.getPropertyValue('--faint').trim(), ink = g.createLinearGradient(0, 0, w, 0);
+  ['--l1', '--l2', '--l3'].forEach((k, i) => ink.addColorStop(i / 2, cs.getPropertyValue(k).trim()));
   const sr = 48000, N = Math.max(80, Math.floor(w / 3)), R = 15;
   const xOf = f => Math.log(f / 20) / Math.log(1000) * w, yOf = db => h / 2 - db / R * (h / 2 - 8);
   g.strokeStyle = line; g.lineWidth = 1; g.font = '10px system-ui'; g.fillStyle = faint;
@@ -2937,9 +2988,9 @@ function drawCurve() {
     pts.push([xOf(f), yOf(clamp(db, -R, R))]);
   }
   g.beginPath(); g.moveTo(0, yOf(0)); pts.forEach(([x, y]) => g.lineTo(x, y)); g.lineTo(w, yOf(0)); g.closePath();
-  g.fillStyle = accent; g.globalAlpha = .14; g.fill(); g.globalAlpha = 1;
+  g.fillStyle = ink; g.globalAlpha = .2; g.fill();
   g.beginPath(); pts.forEach(([x, y], k) => k ? g.lineTo(x, y) : g.moveTo(x, y));
-  g.strokeStyle = accent; g.lineWidth = 2; g.stroke();
+  g.strokeStyle = ink; g.lineJoin = 'round'; g.globalAlpha = .22; g.lineWidth = 8; g.stroke(); g.globalAlpha = 1; g.lineWidth = 2.6; g.stroke();      // 넓고 옅은 선 = 곡선을 감싼 빛
 }
 function vSlider({ min, max, step, value, label, onInput }) {
   const root = el('div', { class: 'vs', tabindex: '0', role: 'slider', 'aria-label': label, 'aria-valuemin': min, 'aria-valuemax': max, 'aria-orientation': 'vertical' });
@@ -3014,6 +3065,8 @@ function renderEq() {
 new ResizeObserver(() => { if (NAV.view === 'eq') drawCurve(); }).observe($('paneEq'));
 
 /* ======================= 화면: 설정 ======================= */
+/** 설정 한 묶음: 제목 + 유리판 하나 */
+const sgroup = (title, ...rows) => el('div', { class: 'sgroup' }, el('h3', {}, title), el('div', { class: 'gc' }, ...rows));
 function srow(title, hint, ...ctl) { return el('div', { class: 'srow' }, el('div', { class: 'tt' }, title, hint ? el('small', {}, hint) : null), ...ctl); }
 const SETV = { dirty: true };                              // 설정 화면을 다시 만들어야 하는지 (볼 때 한 번에)
 const haveSettings = () => NAV.view === 'set' && !!$('outGroup');
@@ -3026,7 +3079,7 @@ function renderSettings() {
   setVol.id = 'setVol';
   const sleepVal = P.sleepEnd ? 'end' : P.sleepAt ? P.sleepMin : 0;
   pane.replaceChildren(
-    el('div', { class: 'sgroup' }, el('h3', {}, '재생'),
+    sgroup('재생',
       srow('볼륨', '앱 안에서의 음량', setVol, volOut),
       srow('크로스페이드', '곡이 바뀔 때 앞뒤 곡을 겹쳐서 자연스럽게', rangeEl({ min: 0, max: 12, step: 1, value: S.crossfade, label: '크로스페이드', onInput: v => { S.crossfade = v; cfOut.textContent = v ? v + '초' : '끔'; saveSettings(); } }), cfOut),
       srow('수면 타이머', P.sleepEnd ? '지금 곡이 끝나면 멈춰요' : P.sleepAt ? `${new Date(P.sleepAt).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })}에 멈춰요` : '정해진 시간 뒤에 서서히 멈춤',
@@ -3034,27 +3087,27 @@ function renderSettings() {
       srow('이어 듣기', '다시 열면 마지막 곡의 그 위치부터', switchEl(S.resume, v => { S.resume = v; saveSettings(); }, '이어 듣기'))),
     sysGroup(),
     outputGroup(),
-    el('div', { class: 'sgroup' }, el('h3', {}, '가사'),
+    sgroup('가사',
       srow('인터넷에서 가사 자동으로 찾기', '곡이 바뀌면 제목 · 가수 · 앨범 · 길이로 LRCLIB(lrclib.net)와 다른 사용자들이 고른 가사 목록에서 찾아요 · 앱을 보고 있지 않을 때(백그라운드 재생)는 찾지 않아요', switchEl(S.lyrAuto, v => { S.lyrAuto = v; saveSettings(); }, '가사 자동으로 찾기')),
       platform.network ? srow('모바일 데이터에서 가사 불러오기', '끄면 모바일 데이터로 연결돼 있을 때는 가사를 자동으로 찾지 않아요 (와이파이에 연결되면 찾아요 · 가사 화면의 [지금 찾기]는 언제든 돼요)',
         switchEl(S.lyrOnData, v => { S.lyrOnData = v; saveSettings(); const t = list[P.index]; if (v && t && LY.state === 'data') loadLyrics(t); }, '모바일 데이터에서 가사 불러오기')) : '',
       srow('싱크 없는 가사 자동으로 맞추기', '시간 정보가 없는 가사는 노래를 한 번 분석해 줄마다 시간을 맞춰 따라 넘어가게 해요 (곡마다 한 번, 결과는 이 기기에만 저장)',
         switchEl(S.lyrSync, v => { S.lyrSync = v; saveSettings(); const t = list[P.index]; if (t && LY.key === t.key) loadLyrics(t); }, '싱크 없는 가사 자동으로 맞추기')),
       srow('내가 고른 가사를 다른 사용자와 나누기', '직접 고르거나 틀렸다고 한 가사를 자동으로 알려, 여러 사람이 고른 가사가 모두의 앱에 나와요. 곡 제목 · 가수 · 길이와 가사 번호만 익명으로 보내요.', switchEl(S.lyrShare, v => { S.lyrShare = v; saveSettings(); if (v) flushFeedback().catch(() => {}); }, '고른 가사 나누기'))),
-    platform.update ? el('div', { class: 'sgroup' }, el('h3', {}, '업데이트'),
+    platform.update ? sgroup('업데이트',
       srow('자동 업데이트', platform.name === 'android' ? '새 버전이 나오면 알려 줘요 — [받기]를 누르면 브라우저에서 받아 설치해요' : '새 버전을 알아서 받아 두었다가 앱을 닫을 때 설치해요',
         switchEl(S.autoUpdate, v => { S.autoUpdate = v; saveSettings(); if (v) checkUpdate(); else discardUpdate(); }, '자동 업데이트')),
       srow(`지금 버전 ${VERSION}`, updateHint(), el('button', { class: 'btn', id: 'updCheckBtn', onclick: () => checkUpdate({ manual: true }) }, '업데이트 확인'))) : '',
-    el('div', { class: 'sgroup' }, el('h3', {}, '화면'),
+    sgroup('화면',
       srow('테마', null, segmented([['system', '시스템'], ['dark', '어둡게'], ['light', '밝게']], S.theme, v => { S.theme = v; saveSettings(); applyTheme(); })),
-      srow('유리 효과', '자동: 휴대폰은 가볍게, PC는 풍부하게 굴절 · 배터리 절약 모드이거나 배터리가 20% 이하면 꺼져요',
-        segmented([['auto', '자동'], ['rich', '풍부하게'], ['light', '가볍게'], ['off', '끄기']], S.glass, v => { S.glass = v; saveSettings(); setGlass(v, narrow()); })),
+      srow('유리 효과', el('span', { id: 'glassHint' }, glassHint()),
+        segmented([['auto', '자동'], ['rich', '풍부하게'], ['light', '가볍게'], ['off', '끄기']], S.glass, v => { S.glass = v; saveSettings(); setGlass(v, narrow()); $('glassHint').textContent = glassHint(); })),
       srow('움직이는 그림', '스펙트럼 막대와 물결 진행 막대 · 끄면 배터리를 더 아껴요', switchEl(S.viz !== false, v => { S.viz = v; saveSettings(); if (!v) for (const x of VZ) { x.bars.fill(0); drawViz(x, true); } startViz(); }, '움직이는 그림')),
       srow('강조 색', accentHint(), accentPicker())),
-    el('div', { class: 'sgroup' }, el('h3', {}, '초기화'),
+    sgroup('초기화',
       srow('음장 효과 · 이퀄라이저 초기화', '모든 효과를 끄고 기본값으로', el('button', { class: 'btn', onclick: resetSound }, '초기화')),
       srow('모든 설정 초기화', '재생목록은 그대로 두고 설정만', el('button', { class: 'btn', onclick: resetAll }, '초기화'))),
-    el('div', { class: 'sgroup' }, el('h3', {}, '정보'),
+    sgroup('정보',
       el('div', { class: 'srow about' }, el('div', {},
         el('b', {}, `울림 ${VERSION}`), el('br'),
         '음장 엔진은 브라우저 엔진(Chromium)에 들어 있는 네이티브 오디오 처리(컨볼루션 잔향 · HRTF 입체음향 · 다이내믹스 · 필터, 2~4배 오버샘플링)로 만들어 끊김이 없어요. 공개된 기법: bs2b 헤드폰 크로스피드(MIT), RBJ 오디오 EQ 필터 공식, MaxxBass 방식 가상 저음, 크리스탈라이저 등.', el('br'),
@@ -3064,19 +3117,27 @@ function renderSettings() {
         el('button', { class: 'link', onclick: () => openExternal(`https://github.com/${REPO}`) }, `github.com/${REPO}`), el('br'),
         `${platform.name === 'android' ? 'Android System WebView' : platform.name === 'electron' ? 'Electron · Chromium' : '브라우저'} 위에서 Web Audio API로 동작해요.`))));
 }
+/** '자동' 인데 유리가 꺼져 있으면 그 까닭과 켜는 법을 */
+const glassHint = () => {
+  const why = glassWhy();
+  if (!why) return '자동: 휴대폰은 가볍게, PC는 풍부하게 굴절 · 배터리 절약 모드이거나 배터리가 20% 이하면 꺼져요';
+  return `${why === 'saving' ? '배터리를 아끼느라' : platform.name === 'electron' ? 'Windows 설정의 [투명 효과]가 꺼져 있어' : '시스템 설정에서 투명 효과를 줄여 두어'} 지금은 꺼져 있어요 · 늘 켜 두려면 [풍부하게]나 [가볍게]를 골라 주세요`;
+};
 /* ---------- 강조 색 고르기 ---------- */
-const accentHint = () => ({ system: platform.name === 'android' ? '배경화면에서 뽑은 시스템 색을 따라가요' : 'Windows 의 강조 색을 따라가요', album: '지금 듣는 곡의 앨범 색으로 바뀌어요', custom: '직접 고른 색이에요' }[S.accent] || null);
+const accentHint = () => ({ system: platform.name === 'android' ? '배경화면에서 뽑은 시스템 색을 따라가요' : 'Windows 의 강조 색을 따라가요', album: '지금 듣는 곡의 앨범 색으로 바뀌어요', custom: '직접 고른 색을 양옆으로 이어 그라데이션으로 만들었어요' }[S.accent] || `${(ACCENTS[S.accent] || ACCENTS.blue).mix} 그라데이션이에요`);
 function setAccent(id, color) {
   S.accent = id; if (color) S.accentColor = color;
   saveSettings(); applyTheme(); renderSettings();
 }
+const gradOf = c => `linear-gradient(125deg, ${c.join(', ')})`;
 function accentPicker() {
-  const sw = (id, title, style, ic = null) => el('button', { class: 'swatch' + (ic ? ' ic' : ''), style, 'aria-pressed': String(S.accent === id), 'aria-label': title, title, onclick: () => (id === 'custom' ? pickColor() : setAccent(id)) }, ic ? icon(ic) : null);
+  const sw = (id, name, title, fill, ic = null) => el('button', { class: 'swatch', 'aria-pressed': String(S.accent === id), 'aria-label': title, title, onclick: () => (id === 'custom' ? pickColor() : setAccent(id)) },
+    el('i', { class: 'bead', style: `--sw:${fill}` }, ic ? icon(ic) : null), el('small', {}, name));
   return el('div', { class: 'swatches' },
-    SYS.color ? sw('system', '시스템 색', `--sw:${SYS.color}`, platform.name === 'android' ? 'phone' : 'pc') : null,
-    sw('album', '앨범 색', `--sw:${P.color || '#8892a0'}`, 'note'),
-    ...Object.entries(ACCENTS).map(([id, c]) => sw(id, { blue: '파랑', mint: '민트', coral: '산호', violet: '보라', amber: '호박' }[id], `--sw:${c}`)),
-    sw('custom', '직접 고르기', `--sw:${S.accentColor || 'conic-gradient(from 90deg, #ff7158, #f2b33d, #1fc8a0, #4c9dff, #8f7dff, #ff7158)'}`, 'pipette'));
+    ...Object.entries(ACCENTS).map(([id, a]) => sw(id, a.name, `${a.name} (${a.mix})`, gradOf(a.c))),
+    SYS.color ? sw('system', '시스템', '시스템 색', gradOf(ramp(SYS.color)), platform.name === 'android' ? 'phone' : 'pc') : null,
+    sw('album', '앨범', '앨범 색', gradOf(ramp(P.color || '#8892a0')), 'note'),
+    sw('custom', '직접', '직접 고르기', S.accentColor ? gradOf(ramp(S.accentColor)) : `conic-gradient(from 90deg, ${['sunset', 'green', 'blue', 'violet', 'pink'].map(k => ACCENTS[k].c[1]).join(', ')}, ${ACCENTS.sunset.c[1]})`, 'pipette'));
 }
 /** 화면의 아무 곳에서나 색 뽑기: 안드로이드 17 의 시스템 스포이트 · PC 의 EyeDropper, 없으면 보통 색 고르기 창 */
 async function pickColor() {
@@ -3084,7 +3145,7 @@ async function pickColor() {
     if (platform.eyeDropper) { const c = await platform.eyeDropper(); if (c) setAccent('custom', c); return; }
     if (window.EyeDropper) { const x = await new EyeDropper().open(); if (x && x.sRGBHex) setAccent('custom', x.sRGBHex); return; }
   } catch (e) { if (e && e.name === 'AbortError') return; }
-  const inp = el('input', { type: 'color', value: S.accentColor || ACCENTS.blue, class: 'hidecolor' });
+  const inp = el('input', { type: 'color', value: S.accentColor || ACCENTS.blue.c[1], class: 'hidecolor' });
   document.body.append(inp);
   inp.onchange = () => { setAccent('custom', inp.value); inp.remove(); };
   inp.oncancel = () => inp.remove();
@@ -3101,6 +3162,13 @@ function sysGroup() {
     rows.push(srow(Y.promoted ? '수면 타이머를 실시간 정보로' : '수면 타이머 알림', `남은 시간을 ${where}에 띄우고, 거기서 15분 더 · 끄기를 눌러요${Y.live === 'blocked' ? ' · 지금은 시스템 설정에서 꺼져 있어요' : ''}`,
       Y.live === 'blocked' ? btn('설정 열기', () => act('liveSettings')) : null, switchEl(S.liveSleep !== false, v => { S.liveSleep = v; saveSettings(); platform.opt('liveSleep', v); }, '수면 타이머 알림')));
   }
+  if (Y.card) {
+    const own = S.ownCard !== false, off = own && Y.card === 'blocked';
+    rows.push(srow('알림창 재생 버튼', !own ? '안드로이드가 그리는 플레이어예요 · 시간 막대가 있는 대신 재생 버튼 그림은 시스템이 정해서 바꿀 수 없어요'
+      : off ? '울림의 알림이 꺼져 있어 지금은 시스템 플레이어로 나와요 · 알림을 켜면 울림 모양으로 바뀌어요' : '울림 아이콘과 앨범 색으로 그린 알림이에요 · 화면이 잠긴 동안에는 시스템 플레이어로 나와요',
+    off ? btn('설정 열기', () => act('liveSettings')) : null,
+    segmented([['own', '울림 모양'], ['system', '시스템 플레이어']], own ? 'own' : 'system', v => { S.ownCard = v === 'own'; saveSettings(); platform.opt('ownCard', S.ownCard); setTimeout(renderSettings, 480); })));
+  }
   if (Y.pip) rows.push(srow('다른 앱으로 갈 때 가사 띄우기', '재생 화면을 보다가 홈으로 나가면 가사가 작은 창으로 떠 있어요 · 재생 화면의 단추로도 띄울 수 있어요', switchEl(!!S.pipAuto, v => { S.pipAuto = v; saveSettings(); pushPip(); }, '다른 앱으로 갈 때 가사 띄우기')));
   if (Y.widgets) rows.push(srow('홈 화면 위젯', '재생 · 음장 프리셋을 홈 화면에서 바로 · 크기를 바꾸면 배치도 바뀌어요', btn('추가', () => act('pinWidget'))));
   if (Y.widgets) rows.push(srow('위젯 바탕', '색은 지금 듣는 곡의 앨범 색을 따라가요', segmented([['solid', '진하게'], ['half', '반투명'], ['glass', '유리']], S.widBg || 'solid', v => { S.widBg = v; saveSettings(); pushWidgets(); })));
@@ -3110,7 +3178,7 @@ function sysGroup() {
   if (Y.handoff) rows.push(srow('다른 기기에서 이어 듣기', '같은 구글 계정의 태블릿이 가까이 있으면 듣던 곡 정보를 넘겨 그 기기의 울림에서 이어 들어요 (안드로이드 17 · 음악 파일은 그 기기에도 있어야 해요)',
     switchEl(S.handoff !== false, v => { S.handoff = v; saveSettings(); platform.opt('handoff', v); }, '다른 기기에서 이어 듣기')));
   if (Y.haptic) rows.push(srow('진동으로 알려 주기', '메뉴 · 스위치 · 곡 넘기기에 짧은 진동 (휴대폰의 터치 진동 설정을 따라요)', switchEl(S.haptic !== false, v => { S.haptic = v; saveSettings(); if (v) haptic('on'); }, '진동으로 알려 주기')));
-  return rows.length ? el('div', { class: 'sgroup' }, el('h3', {}, Y.name || '이 기기'), ...rows) : '';
+  return rows.length ? sgroup(Y.name || '이 기기', ...rows) : '';
 }
 /* ---------- 고음질 출력 (DAC) ---------- */
 const OUT = { info: null, sinks: null };
@@ -3237,18 +3305,19 @@ async function listSinks() {
   return OUT.sinks;
 }
 function outputGroup() {
-  const g = el('div', { class: 'sgroup', id: 'outGroup' }, el('h3', {}, '고음질 출력 (DAC)'), el('div', { class: 'opath', id: 'outPath' }));
+  const g = sgroup('고음질 출력 (DAC)', el('div', { class: 'opath', id: 'outPath' })), box = g.lastChild;
+  g.id = 'outGroup';
   const A = platform.audioOut;
   if (platform.name === 'android' && A && A.info) {
     const o = OUT.info = A.info();
     if (o.hires) {
       const opts = [['auto', '자동 (최고 품질)'], ['off', '안드로이드 기본'], ...(o.options || []).map(x => [`${x.rate}/${x.enc}`, `${x.bits}bit${x.float ? ' 실수' : ''} · ${kHz(x.rate)}`])];
-      g.append(srow('USB DAC 출력 형식', (o.out && o.out.type === 'usb') ? 'DAC가 받는 형식 중에서 골라요 · 자동은 가장 높은 비트와 샘플레이트(최대 192kHz)' : 'USB DAC를 연결하면 적용돼요',
+      box.append(srow('USB DAC 출력 형식', (o.out && o.out.type === 'usb') ? 'DAC가 받는 형식 중에서 골라요 · 자동은 가장 높은 비트와 샘플레이트(최대 192kHz)' : 'USB DAC를 연결하면 적용돼요',
         selectEl(opts, opts.some(x => x[0] === o.mode) ? o.mode : 'auto', v => { A.setMode(v); })));
-    } else g.append(srow('USB DAC 출력 형식', '안드로이드 14 이상에서 USB DAC로 최고 품질(예: 32bit · 192kHz)을 직접 고를 수 있어요. 지금은 안드로이드가 정한 형식으로 나가요'));
+    } else box.append(srow('USB DAC 출력 형식', '안드로이드 14 이상에서 USB DAC로 최고 품질(예: 32bit · 192kHz)을 직접 고를 수 있어요. 지금은 안드로이드가 정한 형식으로 나가요'));
     if (o.out && (o.out.type === 'bt' || o.out.type === 'ble'))
-      g.append(srow('블루투스 음질', 'LDAC를 지원하는 이어폰이면 휴대폰 설정 → 개발자 옵션 → 블루투스 오디오 LDAC 코덱의 재생 품질을 \'오디오 품질에 최적화됨(990kbps)\'으로 두면 가장 좋아요'));
-    g.append(srow('다른 앱을 쓸 때 끊김 방지', '소리를 0.15초 앞서 넉넉히 만들어 두어, 다른 앱 화면이 바뀌며 휴대폰이 바쁠 때도 끊기지 않게 해요 · 끄면 배터리를 조금 아끼지만 끊길 수 있어요 (앱을 다시 열면 적용)',
+      box.append(srow('블루투스 음질', 'LDAC를 지원하는 이어폰이면 휴대폰 설정 → 개발자 옵션 → 블루투스 오디오 LDAC 코덱의 재생 품질을 \'오디오 품질에 최적화됨(990kbps)\'으로 두면 가장 좋아요'));
+    box.append(srow('다른 앱을 쓸 때 끊김 방지', '소리를 0.15초 앞서 넉넉히 만들어 두어, 다른 앱 화면이 바뀌며 휴대폰이 바쁠 때도 끊기지 않게 해요 · 끄면 배터리를 조금 아끼지만 끊길 수 있어요 (앱을 다시 열면 적용)',
       switchEl(S.steady !== false, v => { S.steady = v; saveSettings(); toast('앱을 다시 열면 적용돼요'); }, '다른 앱을 쓸 때 끊김 방지')));
   } else if (A && A.pickSink && engine.canPickSink) {
     const sel = selectEl([['', '시스템 기본 장치']], engine.sinkId, v => useSink(v));
@@ -3259,9 +3328,9 @@ function outputGroup() {
         .map(([v, l]) => el('option', { value: v, selected: v === cur || null }, l)));
       renderOutput();
     });
-    g.append(srow('출력 장치', 'USB DAC · 오디오 인터페이스를 고르면 그 장치로 내보내요', sel));
+    box.append(srow('출력 장치', 'USB DAC · 오디오 인터페이스를 고르면 그 장치로 내보내요', sel));
     if (platform.audioOut.openSoundSettings && navigator.userAgent.includes('Windows'))
-      g.append(srow('장치 형식 (비트 · 샘플레이트)', 'Windows 소리 설정 → 출력 장치 속성 → 형식에서 24비트 · 192000Hz 처럼 높이면, 앱을 다시 열 때 그 형식으로 맞춰 내보내요',
+      box.append(srow('장치 형식 (비트 · 샘플레이트)', 'Windows 소리 설정 → 출력 장치 속성 → 형식에서 24비트 · 192000Hz 처럼 높이면, 앱을 다시 열 때 그 형식으로 맞춰 내보내요',
         el('button', { class: 'btn', onclick: () => platform.audioOut.openSoundSettings() }, '소리 설정 열기')));
   }
   setTimeout(renderOutput, 0);
@@ -3646,25 +3715,33 @@ function syncLyrics(force) {
    어떤 색이든 밝기를 화면(어둡게 · 밝게)에 맞춰 글씨가 잘 보이게 한다 (js/color.js) */
 let vizColor = '';
 const mqDark = matchMedia('(prefers-color-scheme: dark)');
-const ACCENTS = { blue: '#4c9dff', mint: '#1fc8a0', coral: '#ff7158', violet: '#8f7dff', amber: '#f2b33d' };
+const ACCENTS = {
+  blue: { name: '바다', mix: '파랑 · 하늘', c: ['#2f62ff', '#1687f8', '#0fa0de'] },
+  violet: { name: '은하수', mix: '파랑 · 보라', c: ['#3a68ff', '#7a5cff', '#b957f7'] },
+  pink: { name: '라일락', mix: '분홍 · 보라', c: ['#f4498f', '#c44ee6', '#8160f6'] },
+  green: { name: '새싹', mix: '초록 · 연두', c: ['#00b592', '#35cf72', '#aee23f'] },
+  sunset: { name: '노을', mix: '노랑 · 분홍', c: ['#ffc43f', '#ff906c', '#ff6199'] },
+};
+const ACC = { c: ACCENTS.blue.c };                          // 지금 쓰는 그라데이션
 let phoneNight = platform.night ? platform.night(n => { phoneNight = n; if (S.theme === 'system') applyTheme(); }) : null;      // 휴대폰이 어두운 화면인지 — 모르면 화면 엔진이 알려 주는 대로
 const isDark = () => (S.theme === 'system' ? (phoneNight == null ? mqDark.matches : phoneNight) : S.theme === 'dark');
 const SYS = { color: null };                               // 시스템 색 (platform.systemColor)
 function applyAccent() {
   const root = document.documentElement, st = root.style, dark = isDark();
-  let c = null;
-  if (S.accent === 'system') c = SYS.color; else if (S.accent === 'album') c = P.color; else if (S.accent === 'custom') c = S.accentColor;
+  const one = S.accent === 'system' ? SYS.color : S.accent === 'album' ? P.color : S.accent === 'custom' ? S.accentColor : null;
+  const c = ACC.c = (one && ramp(one)) || (ACCENTS[S.accent] || ACCENTS.blue).c;
   root.dataset.accent = ACCENTS[S.accent] ? S.accent : 'blue';
-  const v = c && tone(c, dark ? 0.7 : 0.5, dark ? 0.84 : 0.62, S.accent === 'custom' ? 0.03 : 0.06, 0.2);
-  if (v) {
-    st.setProperty('--accent', v); st.setProperty('--ink', inkOn(v)); st.setProperty('--accent-soft', `color-mix(in srgb, ${v} 17%, transparent)`);
-  } else for (const k of ['--accent', '--ink', '--accent-soft']) st.removeProperty(k);
+  const lit = c.map(x => tone(x, dark ? 0.74 : 0.5, dark ? 0.86 : 0.58, 0, 0.2)), set = (k, v) => st.setProperty(k, v);
+  c.forEach((x, i) => { set(`--g${i + 1}`, x); set(`--l${i + 1}`, lit[i]); });
+  set('--accent', lit[1]); set('--ink', inkFor(c)); set('--accent-soft', `rgba(${parse(lit[1]).join(', ')}, ${dark ? .17 : .13})`);
+  const stops = $('accG').children;                          // 휠 · 곡선에 칠하는 그라데이션 (index.html)
+  c.forEach((x, i) => stops[i].setAttribute('stop-color', x));
 }
 /** 재생 화면의 색: 앨범 그림의 색을 버튼 · 물결 · 탭에 (그림이 없으면 강조 색) */
 function applyTint() {
-  const dark = isDark(), base = P.color || getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || ACCENTS.blue;
-  const a = tone(base, dark ? 0.78 : 0.44, dark ? 0.88 : 0.56, 0.05, 0.16) || base, b = mixHue(a, 38);
-  for (const { style: st } of [plBox, $('pip')]) { st.setProperty('--tint', a); st.setProperty('--tint2', b); st.setProperty('--tint-ink', inkOn(a)); }
+  const dark = isDark(), base = P.color || ACC.c[1];
+  const g = ramp(base) || ACC.c, a = tone(g[1], dark ? 0.76 : 0.46, dark ? 0.86 : 0.56, 0, 0.17), b = tone(g[2], dark ? 0.78 : 0.5, dark ? 0.88 : 0.6, 0, 0.17);
+  for (const { style: st } of [plBox, $('pip')]) { ['--t1', '--t2', '--t3'].forEach((k, i) => st.setProperty(k, g[i])); st.setProperty('--tint', a); st.setProperty('--tint2', b); st.setProperty('--tint-ink', inkFor(g)); }
   WAVE.colors(a, b, dark ? 'rgba(255, 255, 255, .24)' : 'rgba(20, 24, 34, .17)', dark ? '#ffffff' : a);
 }
 function applyTheme() {
@@ -3673,7 +3750,7 @@ function applyTheme() {
     root.classList.add('swap'); requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove('swap')));
   }
   root.dataset.theme = theme; vizColor = '';
-  applyAccent(); applyTint();
+  applyAccent(); applyTint(); if (!ambT) paintAmbient();
   const logo = theme === 'dark' ? 'img/icon-dark.png' : 'img/icon.png';     // 로고 바탕: 밝은 화면 흰색 · 어두운 화면 검정
   document.querySelectorAll('.brand img, link[rel=icon]').forEach(n => { if (n.tagName === 'LINK') n.href = logo; else if (!n.src.endsWith(logo)) n.src = logo; });
   if (platform.opt) platform.opt('sysTheme', S.theme === 'system');
@@ -3681,7 +3758,7 @@ function applyTheme() {
   if (NAV.view === 'eq') drawCurve();
 }
 mqDark.addEventListener('change', () => { if (S.theme === 'system' && phoneNight == null) applyTheme(); });
-if (platform.systemColor) platform.systemColor(c => { if (c === SYS.color) return; SYS.color = c; if (S.accent === 'system') { applyAccent(); applyTint(); } if (NAV.view === 'set') renderSettings(); else SETV.dirty = true; });
+if (platform.systemColor) platform.systemColor(c => { if (c === SYS.color) return; SYS.color = c; if (S.accent === 'system') { applyAccent(); applyTint(); if (!ambT) paintAmbient(); if (NAV.view === 'eq') drawCurve(); } if (NAV.view === 'set') renderSettings(); else SETV.dirty = true; });
 // 폰 ↔ 넓은 화면 (창 크기 · 화면 회전 · 폴드 펼침)
 let lastNarrow = narrow(), lastPair = pair();
 function onLayout() {
@@ -3785,6 +3862,30 @@ const WAVE = (() => {
   new ResizeObserver(() => { w.size(); if (WAVE.on()) startViz(); }).observe(c);
   return { ...w, on: () => PL.open && narrow() && !PIP.on && w.w > 0, get w() { return w.w; } };
 })();
+/* 재생 막대의 흐름 (js/flow.js). 물결 막대는 화면 시계(vizFrame)가 돌 때는 거기서 장마다 자리를 읽고, 시계가 쉴 때만 여기서 */
+const seekPart = [$('seekFill'), $('seekKnob'), $('pprogFill'), $('pipFill')];
+const FLOW = flow({
+  bars: [
+    { el: seek, on: () => !narrow() && !PIP.on, put(f) { seekPart[0].style.transform = `scaleX(${f.toFixed(5)})`; seekPart[1].style.transform = `translateX(${(f * 100).toFixed(3)}%)`; } },
+    { el: $('pprogFill').parentNode, on: () => narrow() && !PIP.on && !$('pbar').hasAttribute('aria-hidden'), put(f) { seekPart[2].style.transform = `scaleX(${f.toFixed(5)})`; } },
+    { el: $('pWave'), on: () => WAVE.on(), put(f) { if (!VIZ.raf && !VIZ.timer) WAVE.to(f); } },
+    { el: $('pipFill').parentNode, on: () => PIP.on, put(f) { seekPart[3].style.transform = `scaleX(${f.toFixed(5)})`; } },
+  ],
+  read: barPos, awake: uiOn, wait: () => document.documentElement.classList.contains('sheeting'), saving: isSaving, beat: { len: BEAT.len, at: () => BEAT.at, min: () => (narrow() ? 1 : 2) },
+  step() { if (timeInBar()) updateTimeUI(); },
+});
+/** 막대가 보여 줄 자리: 끄는 동안은 손가락, 아니면 노래.
+    엔진은 노래의 자리를 소리 뭉치만큼씩(휴대폰은 0.15초) 건너뛰며 알려 주므로, 그사이는 시계로 이어 고르게 흐르게 함 */
+const SONG = { a: null, rate: 1, base: 0, now: 0 };        // base: 노래의 자리 − 시계 (초). 막 건너뛴 직후가 맞는 값이라 가장 앞선 것을 따름
+function barPos() {
+  if (P.dragging || P.pDragging) { SONG.a = null; return { f: (P.dragging ? seek : pSeek).value / 1000, speed: 0, held: true }; }
+  const { at, dur, f } = playPos(), a = engine.deck.a, rate = a.playbackRate || 1;
+  if (!isPlaying() || !dur) { SONG.a = null; return { f, speed: 0, held: false }; }
+  const now = performance.now() / 1000, base = at - now * rate, same = SONG.a === a && SONG.rate === rate && Math.abs(base - SONG.base) < 0.3;
+  SONG.base = same ? Math.max(base, SONG.base - (now - SONG.now) * 0.002) : base;      // 새 곡 · 건너뛰기 · 빠르기가 바뀜 → 처음부터
+  SONG.a = a; SONG.rate = rate; SONG.now = now;
+  return { f: clamp((now * rate + SONG.base) / dur, 0, 1), speed: rate / dur, held: false };
+}
 const VIZ = { raf: 0, timer: 0, at: 0 };
 function vizFrame() {
   VIZ.raf = 0;
@@ -3797,6 +3898,7 @@ function vizFrame() {
   if (playing && !off) { engine.setTap(true); readSpectrum(); }
   let more = false;
   for (const v of vis) { const e = drawViz(v, !playing); if (playing || e > 0.05) more = true; else drawViz(v, true); }
+  if (wave) WAVE.aim(barPos().f);
   if (wave && WAVE.draw(dt, playing && !off && artOn() ? bassLevel() : -1)) more = true;
   if (!more) { stopViz(); return; }
   // 화면 주사율(60 · 90 · 120Hz)에 상관없이 1초에 30장: 28ms 쉬고 그다음 화면 갱신에서. PC 창이 뒤에 있으면 15장
@@ -3810,14 +3912,13 @@ function startViz() {
   VIZ.raf = requestAnimationFrame(vizFrame);
 }
 onUi(v => { if (v) startViz(); else stopViz(); });
-onSaving(v => { if (v) for (const x of VZ) { x.bars.fill(0); drawViz(x, true); } startViz(); });
+onSaving(v => { if (v) for (const x of VZ) { x.bars.fill(0); drawViz(x, true); } startViz(); if ($('glassHint')) $('glassHint').textContent = glassHint(); });
 
 /* ======================= 떠 있는 작은 창 =======================
    안드로이드: 화면 속 화면(PIP) · 앱 안에서 단추를 누르거나, 설정에서 켜면 다른 앱으로 갈 때 저절로. PC: 창을 작게 줄여 늘 위에.
    지금 부르는 가사 두 줄(싱크 가사가 없으면 제목 · 가수)과 진행 막대 */
 const PIP = {
   on: false, idx: -2,
-  time(f) { $('pipFill').style.transform = `scaleX(${f.toFixed(4)})`; },
   lyric(force) {
     const d = LY.data, t = list[P.index], ok = !!(d && d.synced && t && LY.key === t.key);
     const idx = ok ? lyricAt((engine.deck.a.currentTime || 0) + LEAD) : -1;
@@ -3859,6 +3960,7 @@ if (platform.pip && platform.pip.controls) {                      // PC: 창 안
 $('pipArt').onclick = () => { if (platform.pip && platform.pip.exit) platform.pip.exit(); };
 if (platform.name === 'android') $('pip').classList.add('grow');
 if (platform.onPip) platform.onPip((on, fail) => { if (fail) toast('작은 창을 띄울 수 없어요 — 휴대폰 설정에서 울림의 “화면 속 화면(PIP)”을 허용해 주세요'); PIP.set(on); });
+if (platform.onSys) platform.onSys(() => { if (NAV.view === 'set') renderSettings(); else SETV.dirty = true; });      // 알림 권한을 묻는 창에 답했음
 if (platform.onTile) platform.onTile(r => { if (r === 2 || r === 1) toast(r === 2 ? '빠른 설정에 넣었어요' : '이미 빠른 설정에 있어요'); });
 /** 안드로이드에 '다른 앱으로 갈 때 저절로 작은 창으로' 를 알림 — 설정을 켰고 재생 화면을 보며 듣는 중일 때만 */
 function pushPip() { if (platform.pip && platform.pip.auto) platform.pip.auto(!!S.pipAuto && PL.open && isPlaying()); }
@@ -3877,14 +3979,15 @@ function toast(msg, action = null) {
 const setModal = f => { openModal = f; backState(); };
 const setMenu = f => { openMenuClose = f; backState(); };
 function modalIn(m) {
-  document.body.append(m);
-  animate(m, [{ opacity: 0 }, { opacity: 1 }], { duration: 160, easing: 'linear' });
-  animate(m.firstElementChild, [{ transform: narrow() ? 'translateY(34px) scale(.97)' : 'translateY(12px) scale(.96)' }, { transform: 'none' }], { duration: 300, easing: EASE.move });
+  const box = m.firstElementChild, dim = el('i', { class: 'dim' });
+  m.prepend(dim); document.body.append(m);
+  animate(dim, [{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: 'linear' });
+  animate(box, [{ opacity: 0, transform: narrow() ? 'translateY(34px) scale(.97)' : 'translateY(12px) scale(.96)' }, { opacity: 1, offset: .45 }, { opacity: 1, transform: 'none' }], { duration: 300, easing: EASE.move });
 }
 function modalOut(m) {
   if (reduced() || !uiOn()) { m.remove(); return; }
   m.classList.replace('modal', 'modal-out');
-  animate(m, [{ opacity: 1 }, { opacity: 0 }], { duration: 130, easing: 'linear', fill: 'forwards' }).then(() => m.remove());
+  Promise.all([...m.children].map(c => animate(c, [{ opacity: 1 }, { opacity: 0 }], { duration: 130, easing: 'linear', fill: 'forwards' }))).then(() => m.remove());
 }
 function menuIn(menu, r, up) {
   const x = clamp(r.left + r.width / 2 - menu.offsetLeft, 0, menu.offsetWidth);
@@ -4068,7 +4171,7 @@ async function init() {
   const resumeKey = (hint || S.resume) ? S.lastKey : null, resumePos = hint && hint.pos >= 0 ? hint.pos / 1000 : S.lastPos || 0;   // 시작 전에 기억해 둔다
   applyTheme();
   setGlass(S.glass, narrow());
-  lens($('pbar'), { light: true }); lens($('bnav'), { light: true });
+  lens($('pbarGlass'), { light: true }); lens($('bnavGlass'), { light: true });
   watchPower(platform.powerSave);
   renderTransport();
   go('home', { push: false });
@@ -4083,6 +4186,7 @@ async function init() {
   VZ.forEach(v => drawViz(v, true));
   if (S.liveSleep === false && platform.opt) platform.opt('liveSleep', false);
   if (S.handoff === false && platform.opt) platform.opt('handoff', false);
+  if (platform.sys && platform.sys()) platform.opt('ownCard', S.ownCard !== false);
   pushPip();
   // 음장 · 이퀄라이저 · 설정 화면은 켠 뒤 한가할 때 하나씩 미리 만들어 둠 (여는 시간도, 그 화면을 처음 열 때도 빠르게)
   const rest = [needFx, needEq, () => { if (SETV.dirty && NAV.view !== 'set') renderSettings(); }];
@@ -4184,5 +4288,5 @@ init();
 window.__ullim = { engine, S, get list() { return list; }, get pls() { return pls; }, get shown() { return shown; }, get playPl() { return playPl; },
   addItems, playIndex, playFromShown, applySoundPreset, go, back, P, NAV, PL, setTab: t => (t === 'list' ? showPlaylist(shown) : go(t)), showPlaylist, createPlaylist, renamePlaylist, deletePlaylist, duplicatePlaylist,
   addTracksTo, removeTracks, moveTrack, enterEdit, exitEdit, toggleSel, selectAllVisible, newPlaylistFrom, moveTracksTo, pickInto, pickToNew, folderName, suggestName, josa,
-  get EDIT() { return EDIT; }, managePlaylists, toM3U, importPlaylists, checkUpdate, UPD, STAB, VQ, stabText, LATENCY,
-  openPlayer, closePlayer, setPlayerTab, playIn, renderHome, recentPl, genrePl, allSongsPl, genreGroups, library, get recent() { return recent; }, toggleSearch, LY, applyTheme, setPlayGlyph, setGlassMode: () => setGlass(S.glass, narrow()) };
+  get EDIT() { return EDIT; }, managePlaylists, toM3U, importPlaylists, checkUpdate, UPD, STAB, VQ, FLOW, stabText, LATENCY,
+  openPlayer, closePlayer, setPlayerTab, playIn, renderHome, recentPl, genrePl, allSongsPl, genreGroups, library, get recent() { return recent; }, toggleSearch, LY, applyTheme, applyAccent, setPlayGlyph, lights, ACCENTS, get ACC() { return ACC; }, setGlassMode: () => setGlass(S.glass, narrow()) };

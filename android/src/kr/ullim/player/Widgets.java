@@ -8,7 +8,10 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.LinearGradient;
 import android.graphics.Paint;
+import android.graphics.Shader;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.PowerManager;
@@ -52,6 +55,7 @@ final class Widgets {
         final StringBuilder b = new StringBuilder().append(Now.direct()).append(Now.hasTrack).append(Now.playing).append(Now.title).append('\n').append(Now.artist).append('\n').append(Now.album).append('\n')
                 .append(Now.dur).append('/').append(Now.rate).append('/').append(Now.artSeq).append(Now.fxOn).append(Now.fx).append(Now.preset).append(Now.presetName).append(Now.glass);
         for (int p : Now.pal) b.append(p).append(',');
+        for (int p : Now.gem) b.append(p).append(',');
         for (String n : Now.names) b.append(n).append(',');
         final String s = b.toString();
         final long t = Now.playing ? Now.at - (long) (Now.pos / Now.rate) : Now.pos;
@@ -150,7 +154,7 @@ final class Widgets {
     static RemoteViews home(Context c, float w, float h) {
         final int layout = layoutFor(w, h);
         final RemoteViews v = new RemoteViews(c.getPackageName(), layout);
-        base(c, v);
+        base(c, v, layout == R.layout.w_tall ? (w - 50) * 1.7f / 4.7f / 48 : 1);
         if (layout == R.layout.w_mini) v.setViewVisibility(R.id.w_sub, h >= 60 ? View.VISIBLE : View.GONE);
         if (layout == R.layout.w_row) {              // 좁으면 제목이 보이게 단추를 줄임
             v.setViewVisibility(R.id.w_prev, w >= 330 ? View.VISIBLE : View.GONE);
@@ -181,7 +185,7 @@ final class Widgets {
     /* ---------------- 플립 커버 화면 ---------------- */
     static RemoteViews cover(Context c) {
         RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.w_cover);
-        base(c, v); bar(v); times(v); chips(c, v, 352 - 40);
+        base(c, v, 138 / 58f); bar(v); times(v); chips(c, v, 352 - 40);
         return v;
     }
 
@@ -190,7 +194,7 @@ final class Widgets {
         final float w = sizes(o).get(0)[0];
         final boolean tiny = w < 100;
         RemoteViews v = new RemoteViews(c.getPackageName(), tiny ? R.layout.w_lock_tiny : R.layout.w_lock_small);
-        v.setImageViewResource(R.id.w_glyph, Now.playing ? R.drawable.ic_n_pause : Now.hasTrack ? R.drawable.ic_n_play : R.drawable.ic_w_ullim);
+        v.setImageViewResource(R.id.w_glyph, glyph());
         v.setContentDescription(R.id.w_glyph, Now.playing ? "일시정지" : "재생");
         if (!tiny) {
             v.setTextViewText(R.id.w_title, title(c));
@@ -208,7 +212,8 @@ final class Widgets {
         return s.isEmpty() ? (Now.fxOn ? "음장 · " + Now.fxText() : c.getString(R.string.app_name)) : s;
     }
 
-    static void base(Context c, RemoteViews v) {
+    /** play: 재생 단추의 가로 ÷ 세로 */
+    static void base(Context c, RemoteViews v, float play) {
         tint(v, R.id.w_bg, 0);
         v.setInt(R.id.w_bg, "setImageAlpha", Now.glass);
         Bitmap a = art();
@@ -221,8 +226,7 @@ final class Widgets {
         PendingIntent open = Cmd.open(c, "open", "player");
         v.setOnClickPendingIntent(android.R.id.background, open);
         v.setOnClickPendingIntent(R.id.w_art, open);
-        button(v, R.id.w_play, R.id.w_play_bg, R.id.w_play_ic, true, Cmd.of(c, "toggle", null), Now.playing ? "일시정지" : "재생");
-        v.setImageViewResource(R.id.w_play_ic, Now.playing ? R.drawable.ic_n_pause : R.drawable.ic_n_play);
+        play(c, v, play);
         button(v, R.id.w_prev, R.id.w_prev_bg, R.id.w_prev_ic, false, Cmd.of(c, "prev", null), "이전 곡");
         button(v, R.id.w_next, R.id.w_next_bg, R.id.w_next_ic, false, Cmd.of(c, "next", null), "다음 곡");
     }
@@ -231,6 +235,40 @@ final class Widgets {
         if (on) tint(v, ic, 3); else inkImg(v, ic);
         v.setOnClickPendingIntent(id, p);
         v.setContentDescription(id, label);
+    }
+    /** 재생 단추: 그라데이션 유리알 위에, 재생 중이면 울림 아이콘 ((•)) · 멈춰 있으면 세모 — 앱 안의 재생 버튼과 같은 모양 */
+    static void play(Context c, RemoteViews v, float ratio) {
+        v.setImageViewBitmap(R.id.w_play_bg, gem(ratio));
+        v.setInt(R.id.w_play_bg, "setColorFilter", 0);                 // 배치 파일의 색(tint)을 끔
+        v.setImageViewResource(R.id.w_play_ic, glyph());
+        filter(v, R.id.w_play_ic, Now.gem[3], Now.gem[3]);
+        v.setOnClickPendingIntent(R.id.w_play, Cmd.of(c, "toggle", null));
+        v.setContentDescription(R.id.w_play, Now.playing ? "일시정지" : "재생");
+    }
+    static int glyph() { return Now.playing ? R.drawable.ic_n_ullim : R.drawable.ic_n_play; }
+    private static final Map<Integer, Bitmap> GEM = new HashMap<>();
+    private static int[] gemOf;
+    /** 재생 단추의 바탕: 양 끝이 둥근 유리알 (ratio 1 = 동그라미). 색 · 모양이 바뀔 때만 새로 그림 */
+    static Bitmap gem(float ratio) {
+        if (gemOf != Now.gem) { gemOf = Now.gem; GEM.clear(); }
+        final int h = 156, w = Math.round(h * Math.max(1, Math.min(4, Math.round(ratio * 10) / 10f)));
+        final Bitmap had = GEM.get(w);
+        if (had != null) return had;
+        if (GEM.size() > 4) GEM.clear();                               // 위젯 크기를 계속 바꿀 때
+        final Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        final Canvas g = new Canvas(b);
+        final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.DITHER_FLAG);
+        final float r = h / 2f;
+        p.setShader(new LinearGradient(0, h * .12f, w, h * .88f, new int[]{Now.gem[0], Now.gem[1], Now.gem[2]}, new float[]{0, .52f, 1}, Shader.TileMode.CLAMP));
+        g.drawRoundRect(0, 0, w, h, r, r, p);
+        p.setShader(new LinearGradient(0, 0, 0, h, new int[]{0x57FFFFFF, 0x0AFFFFFF, 0x00FFFFFF, 0x24FFFFFF}, new float[]{0, .46f, .6f, 1}, Shader.TileMode.CLAMP));      // 위쪽에 맺힌 빛
+        g.drawRoundRect(0, 0, w, h, r, r, p);
+        p.setShader(new LinearGradient(0, 0, 0, h, new int[]{0xA6FFFFFF, 0x30FFFFFF, 0x4DFFFFFF}, null, Shader.TileMode.CLAMP));                                           // 가장자리
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(3);
+        g.drawRoundRect(1.5f, 1.5f, w - 1.5f, h - 1.5f, r - 1.5f, r - 1.5f, p);
+        GEM.put(w, b);
+        return b;
     }
     static void fxButton(Context c, RemoteViews v) {
         final boolean on = Now.fxOn && (Now.fx > 0 || !Now.preset.isEmpty());

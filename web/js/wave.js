@@ -56,8 +56,10 @@ export function waveBar(canvas) {
   return {
     get w() { return w; },
     size() { const ok = size(); if (ok) paint(); return ok; },
-    /** 진행 위치 0~1 — 멈춰 있을 때(그리는 시계가 쉬는 중)는 바로 그림 */
-    to(f) { want = f; if (calm || Math.abs(want - frac) > 0.03) { frac = want; if (calm) paint(); } },
+    /** 진행 위치 0~1: 그리는 시계가 쉬는 동안은 바로 그림 */
+    to(f) { frac = want = f; paint(); },
+    /** 시계가 도는 동안: 다음 장부터 그리로 (멀면 미끄러져 감) */
+    aim(f) { want = f; },
     hold(v) { held = v; },
     colors(a, b, r, k) { c1 = a; c2 = b; rest = r; knob = k; if (calm) paint(); },
     /** 한 장 그리기. dt: 지난 시간(초), level: 저음 세기 0~1 (멈췄으면 -1). 아직 움직일 것이 남았으면 true */
@@ -68,8 +70,7 @@ export function waveBar(canvas) {
       if (!on && amp < 0.12) amp = 0;
       grip += ((held ? 1 : 0) - grip) * Math.min(1, dt * 16);
       if (!held && grip < 0.02) grip = 0;
-      frac += (want - frac) * Math.min(1, dt * 14);
-      if (Math.abs(want - frac) < 0.0004) frac = want;
+      if (Math.abs(want - frac) * w < 1) frac = want; else frac += (want - frac) * Math.min(1, dt * (held ? 26 : 15));
       phase = (phase + dt * (on ? 3.4 : 1.2)) % (TAU * 100);
       paint();
       calm = !(on || held || amp > 0 || grip > 0 || frac !== want);
