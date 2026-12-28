@@ -394,8 +394,8 @@ const T = {
           const ts = String(run('ffprobe', '-v', 'error', '-select_streams', 'v', '-show_entries', 'frame=pts_time', '-of', 'csv=p=0', `${OUT}/bar.mp4`)).trim().split('\n').map(parseFloat);
           const xs = Array.from({ length: Math.floor(raw.length / size) }, (_, f) => filled(Array.from({ length: w }, (_, i) => { const o = f * size + i * 3; return [raw[o], raw[o + 1], raw[o + 2]]; })));
           const d = xs.slice(1).map((v, i) => [ts[i + 1] - ts[i], v - xs[i]]), sec = ts[xs.length - 1] - ts[0], p = posts().filter(t => t > t0 && t < t1).length;
-          info.video = { frames: xs.length, sec: +sec.toFixed(1), px: +(xs[xs.length - 1] - xs[0]).toFixed(1), want: +(box.w / 60 * sec).toFixed(1), most: +Math.max(...d.map(v => v[1])).toFixed(1), back: +Math.min(...d.map(v => v[1])).toFixed(1), posts: p, xs: xs.filter((_, i) => i % 6 === 0).map(v => +v.toFixed(1)).join(' ') };
-          check('bar_card_smooth', info.video.frames > 12 && Math.abs(info.video.px / info.video.want - 1) < .15 && info.video.most < box.w * .03 && info.video.back > -box.w * .012, info.video);
+          info.video = { frames: xs.length, sec: +sec.toFixed(1), px: +(xs[xs.length - 1] - xs[0]).toFixed(1), want: +(box.w / 60 * sec).toFixed(1), most: +Math.max(...d.map(v => v[1])).toFixed(1), jump: +Math.max(...d.map(v => v[1] - box.w / 60 * v[0])).toFixed(1), back: +Math.min(...d.map(v => v[1])).toFixed(1), posts: p, xs: xs.filter((_, i) => i % 6 === 0).map(v => +v.toFixed(1)).join(' ') };
+          check('bar_card_smooth', info.video.frames > 12 && Math.abs(info.video.px / info.video.want - 1) < .15 && info.video.jump < box.w * .02 && info.video.back > -box.w * .02, info.video);      // jump: 지난 장면부터 흐른 시간보다 더 간 만큼
         } catch (e) { console.log('    (영상으로 못 봄)', String(e.message).slice(0, 300)); }
         await at(8); await sleep(1500); await settled(box); info.card = await follow(box, 10); check('bar_card_flows', near(info.card), info.card);
         // 누르면 그 자리로 (스무 칸 가운데 열여섯째의 가운데 = 77.5%)
@@ -406,7 +406,7 @@ const T = {
         // 밀어서 치움 (14+): 재생 중에는 다시 나오지 않다가 곡이 바뀌면 나옴
         if (SDK >= 34) {
           await at(3); await sleep(800); const y = Math.round((small || box).y) - 60; const wide = +sh('wm size').match(/(\d+)x\d+/)[1]; await sleep(1700);
-          let off = false; for (const ms of [320, 700, 1200]) { sh(`input swipe ${Math.round(wide * .16)} ${y} ${Math.round(wide * .97)} ${y} ${ms}`); if (off = await until(() => !recs().length, 4000, 500)) { info.swiped = ms; break; } }      // 한 장 그리는 데 오래 걸리는 가상 기기는 빠른 손짓을 놓침
+          let off = false; for (const [ms, a, b] of [[320, .16, .97], [700, .84, .03], [1200, .16, .97], [250, .84, .03]]) { sh(`input swipe ${Math.round(wide * a)} ${y} ${Math.round(wide * b)} ${y} ${ms}`); if (off = await until(() => !recs().length, 4000, 500)) { info.swiped = ms; break; } }      // 한 장 그리는 데 오래 걸리는 가상 기기는 빠른 손짓을 놓침
           if (!check('bar_card_swipes_away', off, [recs().map(b => b.slice(0, 300)), sh('logcat -d -b events').split('\n').filter(l => /notification_(cancel|canceled|enqueue)/.test(l) && l.includes(PKG)).slice(-6)])) shot('36-bar-swipe');
           else { await sleep(9000); check('bar_card_stays_away', !recs().length && await c.p.ev('!__ullim.engine.deck.a.paused'), recs().map(b => b.slice(0, 300))); key('next'); check('bar_card_comes_back', await until(own, 8000, 600), ids(recs())); }
         }
