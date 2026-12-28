@@ -367,7 +367,7 @@ const T = {
     await at(4); await sleep(3000); info.normal = await flows();
     const save = async () => { for (let k = 0; k < 6; k++) { sh('cmd power set-mode 1'); await sleep(1500); if (await c.p.ev('UllimAndroid.powerSave()')) return; } };      // (충전기를 뺀 것이 알려지기 전에는 절약 모드가 안 켜질 때가 있음)
     const fine = v => v.tip > 12 && v.step95 < v.tip / 10 && v.steps < 18;      // 걸음마다 끝의 점들이 1할도 안 바뀌고(띡띡 보이지 않음), 필요 없이 자주 걷지도 않음(배터리)
-    sh('dumpsys battery unplug'); await save(); check('bar_saver_told', await until(() => c.p.ev("document.documentElement.classList.contains('saving') && document.documentElement.dataset.glass === 'off'"), 5000, 300)); 
+    sh('dumpsys battery unplug'); await save(); check('bar_saver_told', await until(() => c.p.ev("document.documentElement.classList.contains('saving') && document.documentElement.dataset.glass === 'off'"), 5000, 300));
     for (let k = 0; k < 3; k++) { await at(4); await sleep(3000); info.saving = await flows(); if (fine(info.saving)) break; }      // 가상 기기가 다른 일로 멈칫한 때(걸음 사이 0.3초)를 만나면 한 번 더
     if (!fine(info.normal)) { sh('cmd power set-mode 0'); await c.p.ev("__ullim.S.glass = 'off'; __ullim.setGlassMode()"); await sleep(1500); await at(4); await sleep(2000); info.noGlass = await flows(); await c.p.ev("__ullim.S.glass = 'auto'; __ullim.setGlassMode()"); await save(); }      // 그래픽 카드 없는 가상 기기는 유리 한 장에 0.2초
     for (const k of ['normal', 'saving']) check(`bar_flows_${k}`, info[k].saving === (k === 'saving') && info[k].back === 0 && (fine(info[k]) || k === 'normal' && fine(info.noGlass)) && Math.abs(info[k].pace / info[k].want - 1) < .08, [info[k], info.noGlass]);
@@ -550,6 +550,24 @@ const T = {
     sh(`settings put secure theme_customization_overlay_packages '{"android.theme.customization.system_palette":"E8505B","android.theme.customization.accent_color":"E8505B","android.theme.customization.color_source":"preset"}'`); await sleep(3000); await same('palette');
     result.info.palette = [c0, await c.p.ev('UllimAndroid.palette()'), size.join('x'), den];
     await c.p.ev('__ullim.closePlayer()');
+  },
+  /** 막대 유리: 뒤로 지나가는 것이 어느 판의 화면 엔진(웹뷰 91 ~ 149)에서나 한 번만, 뒤집히지 않고 비치는지 (1.5.1 까지: 위 · 아래 가장자리에 거울처럼 한 번씩) */
+  async glass(c) {
+    await launch(); key('pause'); await c.p.ev("window.__was = [__ullim.S.glass, __ullim.S.theme]; __ullim.S.glass = 'rich'; __ullim.S.theme = 'dark'; __ullim.setGlassMode(); __ullim.applyTheme(); __ullim.closePlayer(); __ullim.go('eq')");
+    await sleep(2500); shot('71-glass');
+    const [x, top, bot, dpr] = await c.p.ev(`(() => { const m = document.getElementById('main'), s = document.getElementById('scroller'), g = document.getElementById('pbarGlass'), r = g.getBoundingClientRect();
+      const add = (css, id) => { const n = document.createElement('i'); n.className = 'glasstest'; n.id = id; n.style.cssText = 'position:fixed;left:0;right:0;z-index:1;display:block;' + css; m.append(n); };
+      const st = document.createElement('style'); st.className = 'glasstest'; st.textContent = '#scroller, .pbar > :not(#pbarGlass), .toast { visibility: hidden !important; }'; document.head.append(st);
+      add('top:0;bottom:0;background:#101018', 'glassBack'); add('top:-9px;height:2px;background:#fff', 'glassLine'); return [r.left + r.width * .45, r.top, r.bottom, devicePixelRatio]; })()`); await sleep(1500);
+    const y0 = Math.round((top - 4) * dpr), n = Math.round((bot - top + 8) * dpr), k = Math.round(4 * dpr);
+    const column = () => { const b = execFileSync('adb', ['exec-out', 'screencap'], { maxBuffer: 64e6, timeout: 60000 }), w = b.readUInt32LE(0), h = b.readUInt32LE(4), head = b.length - w * h * 4, at = Math.round(x * dpr); return Array.from({ length: n }, (_, i) => { const o = head + ((y0 + i) * w + at) * 4; return (b[o] + b[o + 1] + b[o + 2]) / 3; }); };
+    const lines = d => { const out = []; for (let i = 1; i < n - 1; i++) { const near = d.slice(Math.max(0, i - k), i + k + 1); if (d[i] - near.reduce((a, v) => a + v, 0) / near.length >= 5 && d[i] >= d[i - 1] && d[i] > d[i + 1] && (!out.length || i - out.at(-1) > k)) out.push(i); } return out.map(i => +((y0 + i) / dpr - top).toFixed(1)); };
+    const base = column(), h = bot - top, got = [];             // 막대의 위 끝에서 잰 자리 (px): 가장자리 · 가운데 · 반대쪽 가장자리
+    for (const d of [4, 8, 13, h * .42, h * .5, h * .58, h - 15, h - 10, h - 6]) { await c.p.ev(`document.getElementById('glassLine').style.top = '${top + d}px'`); await sleep(900); got.push([+d.toFixed(1), lines(column().map((v, i) => v - base[i]))]); }
+    result.info.glass = got; console.log('  ', JSON.stringify(got)); const one = got.filter(g => g[1].length).map(g => g[1][0]);
+    check('glass_seen_once', got.every(g => g[1].length <= 1), got); check('glass_never_flipped', one.length >= 4 && one.every((v, i) => !i || v >= one[i - 1]), got);
+    check('glass_flows_under', got.filter(g => g[0] < 9 || g[0] > h - 11).every(g => g[1].length === 1 && Math.abs(g[1][0] - g[0] - 1) <= 9), got);
+    await c.p.ev("document.querySelectorAll('.glasstest').forEach(n => n.remove()); [__ullim.S.glass, __ullim.S.theme] = window.__was; __ullim.setGlassMode(); __ullim.applyTheme(); __ullim.go('home')"); await sleep(600); key('play');
   },
   /** 자판이 올라오면 */
   async keyboard(c) {
