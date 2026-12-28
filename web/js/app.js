@@ -3979,7 +3979,7 @@ const WAVE = (() => {
   return { ...w, on: () => PL.open && narrow() && !PIP.on && w.w > 0, get w() { return w.w; } };
 })();
 /* 재생 막대의 흐름 (js/flow.js). 물결 막대는 화면 시계(vizFrame)가 돌 때는 거기서 장마다 자리를 읽고, 시계가 쉴 때만 여기서 */
-const seekPart = [$('seekFill'), $('seekKnob'), $('pprogFill'), $('pipFill')], CLOCK = songClock(), slide = (n, f) => { n.style.transform = `translateX(${((f - 1) * 100).toFixed(3)}%)`; }, TIP = 10;      // TIP: app.css 의 --tip
+const seekPart = [$('seekFill'), $('seekKnob'), $('pprogFill'), $('pipFill')], CLOCK = songClock(), slide = (n, f) => { n.style.transform = `translateX(${((f - 1) * 100).toFixed(3)}%)`; }, TIP = 14;      // TIP: app.css 의 --tip
 const FLOW = flow({
   bars: [
     { el: seek, on: () => !narrow() && !PIP.on, put(f) { seekPart[0].style.transform = `scaleX(${f.toFixed(5)})`; seekPart[1].style.transform = `translateX(${(f * 100).toFixed(3)}%)`; } },
@@ -4284,7 +4284,7 @@ async function init() {
   applyTheme();
   setGlass(S.glass);
   lens($('pbarGlass')); lens($('bnavGlass'));
-  watchPower(platform.powerSave);
+  window.__ullimPower = watchPower(platform.powerSave);
   renderTransport();
   go('home', { push: false });
   updateBadges();

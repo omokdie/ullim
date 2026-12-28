@@ -493,7 +493,7 @@ def listening(b):
     check('wave_on_cpu', ev("document.getElementById('pWave').getContext('2d').getContextAttributes().willReadFrequently") is True)
     for tab in ('queue', 'lyr'):
         ev(f"__ullim.engine.deck.a.playbackRate = .25; __ullim.setPlayerTab('{tab}')"); time.sleep(1.6); r = ev(DRAWS, 1000)      # 24초짜리 시험 곡을 1분 36초짜리처럼
-        check(f'{tab}_wave_rests', 10 <= r.get('pWave', {}).get('clearRect', 0) <= 20, r)       # 물결은 쉬고 노래가 흐르는 걸음(화면 점의 4분의 1씩, js/flow.js)만
+        check(f'{tab}_wave_rests', 5 <= r.get('pWave', {}).get('clearRect', 0) <= 12, r)       # 물결은 쉬고 노래가 흐르는 걸음(화면 점 반 개씩, js/flow.js)만
         ev('__ullim.engine.deck.a.playbackRate = 1')
         ev('__ullim.setPlayerTab(null)'); time.sleep(.5); r = ev(DRAWS, 500); check(f'{tab}_wave_back', r.get('pWave', {}).get('clearRect', 0) >= 11, r)
     check('listening_no_errors', not pg.errs, pg.errs[:3])
@@ -575,6 +575,14 @@ def quiet(b):
     ev("delete document.hidden; document.dispatchEvent(new Event('visibilitychange'))"); time.sleep(.2)
     check('quiet_no_errors', not pg.errs, pg.errs[:3])
     pg.context.close()
+    # 배터리 절약: 앱을 보는 중에 켜고 꺼도 바로(앱이 __ullimPower 로 알려 줌), 배터리가 20% 아래면 나갔다 와도 그대로
+    pg, cdp = page(b, 412, 915, pre="{ const t = new EventTarget(); t.charging = false; t.level = .9; navigator.getBattery = async () => t; window.__bat = t; }")
+    ev = pg.evaluate; mode = "[document.documentElement.dataset.glass, document.documentElement.classList.contains('saving'), getComputedStyle(document.getElementById('pbarGlass')).backdropFilter !== 'none']"
+    check('saver_off', ev(mode) == ['light', False, True], ev(mode))
+    ev('window.__fakeSaving = true; __ullimPower()'); check('saver_told', ev(mode) == ['off', True, False], ev(mode))
+    ev('window.__fakeSaving = false; __ullimPower()'); check('saver_back', ev(mode) == ['light', False, True], ev(mode))
+    ev("__bat.level = .15; __bat.dispatchEvent(new Event('levelchange'))"); check('low_battery', ev(mode) == ['off', True, False], ev(mode))
+    ev("document.dispatchEvent(new Event('visibilitychange'))"); check('low_battery_stays', ev(mode) == ['off', True, False], ev(mode)); check('saver_no_errors', not pg.errs, pg.errs[:3]); pg.context.close()
 
 
 def glass_look(b):
@@ -641,7 +649,7 @@ def accents(b):
 
 
 def flowing(b):
-    """재생 막대: 노래와 함께 고르게 흐름(한 걸음이 반 점쯤), 누르면 미끄러져 가고, 멈추면 바로 섬, 끄는 동안은 손가락을 따름"""
+    """재생 막대: 노래와 함께 고르게 흐름(걸음이 눈에 안 보이게, 그러나 필요한 만큼만), 누르면 미끄러져 가고, 멈추면 바로 섬, 끄는 동안은 손가락을 따름"""
     trace = """([id, ms, js]) => new Promise(done => { const n = document.getElementById(id), w = n.parentNode.getBoundingClientRect().width, at = () => { const m = new DOMMatrix(getComputedStyle(n).transform); return m.a * w + m.m41; }, o = [], t0 = performance.now(); if (js) eval(js);
         const f = () => { const t = performance.now() - t0; o.push([t, at()]); t < ms ? requestAnimationFrame(f) : done({ w, o }); }; f(); })"""
     for phone, w, h, bar in ((False, 1280, 800, 'seekFill'), (True, 412, 915, 'pprogFill')):
@@ -654,6 +662,10 @@ def flowing(b):
         gone = x[-1] - x[0]; check(f'{k}_keeps_time', abs(gone - pace * 2) < pace * .25, [gone, pace * 2])
         r = ev(trace, [bar, 700, '__ullim.engine.deck.a.currentTime = 18']); x = [p[1] for p in r['o']]; far = r['w'] * 12 / 24; big = max(b_ - a_ for a_, b_ in zip(x, x[1:]))
         check(f'{k}_glides', abs(x[-1] - r['w'] * 18.6 / 24) < pace and big < far * .62, [round(big), round(far), round(x[-1])])       # 한 번에 튀지 않음
+        if phone:      # 보통 길이의 노래(24초짜리를 1/8 빠르기로 = 3분 12초): 끝이 번진 길이의 4.5% 를 넘게 걷지 않고(띡띡 보이지 않음), 1초에 여덟 걸음을 넘지 않음(걸음마다 유리를 다시 계산하므로 배터리)
+            tip = ev("n => [parseFloat(getComputedStyle(document.getElementById(n)).getPropertyValue('--tip')), document.getElementById(n).offsetWidth - document.getElementById(n).parentNode.offsetWidth]", bar); check('phone_tip', tip[0] == tip[1] >= 8, tip)
+            ev('__ullim.engine.deck.a.playbackRate = .125'); time.sleep(1.6); r = ev(trace, [bar, 3000, '']); x = [p[1] for p in r['o']]; steps = [b_ - a_ for a_, b_ in zip(x, x[1:]) if abs(b_ - a_) > .001]
+            check('phone_small_steps', max(steps, default=9) < tip[0] * .045 and min(steps, default=-1) > 0, [round(max(steps, default=0), 3), tip]); check('phone_few_steps', 9 <= len(steps) <= 24, len(steps)); ev('__ullim.engine.deck.a.playbackRate = 1')
         ev('__ullim.engine.deck.a.pause()'); time.sleep(.5); r = ev(trace, [bar, 500, '']); x = [p[1] for p in r['o']]; check(f'{k}_stops', max(x) - min(x) < .01, [min(x), max(x)])
         if not phone:
             r = ev("""() => { const s = document.getElementById('seek'), n = document.getElementById('seekFill'); s.value = 250; s.dispatchEvent(new Event('input')); return new Promise(d => setTimeout(() => { const f = new DOMMatrix(getComputedStyle(n).transform).a; s.dispatchEvent(new Event('change')); d(f); }, 500)); }"""); check('pc_follows_finger', abs(r - .25) < .01, r)

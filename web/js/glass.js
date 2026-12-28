@@ -111,15 +111,17 @@ function setSaving(s) {
   for (const f of saveFns) { try { f(s); } catch (e) { console.warn(e); } }
 }
 
-/** 배터리: 절약 모드(안드로이드) · 20% 이하이고 충전 중이 아니면 자동으로 끔 */
+/** 배터리: 절약 모드(안드로이드) · 20% 이하이고 충전 중이 아니면 자동으로 끔. 돌려주는 함수는 절약 모드가 바뀌었을 때 부를 것 */
 export function watchPower(powerSave) {
-  const check = () => setSaving(!!(powerSave && powerSave()));
+  let low = () => false;
+  const check = () => setSaving(low() || !!(powerSave && powerSave()));
   if (typeof navigator !== 'undefined' && navigator.getBattery) {
     navigator.getBattery().then(b => {
-      const upd = () => setSaving((!b.charging && b.level <= 0.2) || !!(powerSave && powerSave()));
-      b.addEventListener('levelchange', upd); b.addEventListener('chargingchange', upd); upd();
+      low = () => !b.charging && b.level <= 0.2;
+      b.addEventListener('levelchange', check); b.addEventListener('chargingchange', check); check();
     }).catch(check);
   } else check();
   if (powerSave) document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
   if (reduceMq && reduceMq.addEventListener) reduceMq.addEventListener('change', resolve);
+  return check;
 }

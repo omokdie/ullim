@@ -247,8 +247,8 @@ input, select { font: inherit; color: inherit; }
 .sbar { position: relative; height: 22px; }
 .sbar .st { position: absolute; left: 0; right: 0; top: 8px; height: 6px; border-radius: 3px; overflow: hidden; background: var(--track); }
 .sbar .st i { position: absolute; inset: 0; background: var(--grad); transform-origin: 0 50%; transform: scaleX(0); will-change: transform; }
-/* 손잡이 없이 선으로만 된 막대(휴대폰 미니 플레이어 · 작은 창): 온 길이의 조각을 옆으로 밀어 넣음. 앞 끝 3px 가 옅게 번져 있어서 화면 점보다 잘게 움직여도 그대로 보임 (딱 잘린 끝은 화면 점 하나를 다 갈 때까지 멈춰 있다가 띡 옮겨 감) */
-.pprog i, .pip-prog i { --tip: 10px; position: absolute; inset: 0; right: calc(var(--tip) * -1); background: linear-gradient(90deg, var(--g1), var(--g2) 52%, var(--g3) calc(100% - var(--tip)), transparent); transform: translateX(-100%); will-change: transform; }
+/* 손잡이 없이 선으로만 된 막대(휴대폰 미니 플레이어 · 작은 창): 온 길이보다 --tip 만큼 긴 조각을 옆으로 밀어 넣음. 앞 끝이 옅게 번져 있어서 한 걸음이 눈에 띄지 않음 (딱 잘린 끝은 화면 점 하나를 다 갈 때까지 멈춰 있다가 띡 옮겨 감). 길이를 바꾸면 app.js 의 TIP 도 */
+.pprog i, .pip-prog i { --tip: 14px; position: absolute; inset: 0; right: calc(var(--tip) * -1); background: linear-gradient(90deg, var(--g1), var(--g2) 52%, var(--g3) calc(100% - var(--tip)), transparent); transform: translateX(-100%); will-change: transform; }
 .sbar .sk { position: absolute; left: 0; right: 24px; top: 3px; height: 16px; will-change: transform; pointer-events: none; }
 .sbar .sk b { position: absolute; left: 0; top: 0; width: 24px; height: 16px; border-radius: 8px; background: var(--knob); box-shadow: var(--knob-sh); transition: transform .3s var(--ease-spring); }
 .sbar:has(input:active) .sk b { transform: scale(1.22, 1.32); background: var(--knob-on); }
