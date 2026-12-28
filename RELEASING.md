@@ -108,7 +108,7 @@ xvfb-run -a <electron> --no-sandbox test/cpu_probe.js build/desktop-app phone   
 
 `build/**` · `test/**` 브랜치에 push 하면 `.github/workflows/android-test.yml` 이 GitHub 의 에뮬레이터(KVM)에서 `test/android_device.mjs` 를 돌린다:
 처음 켜기 · 재생 · 백그라운드(안드로이드 17 의 소리 규칙을 켠 채) · 잠금 화면 · 재생 알림의 두 모양(1.5.0: 단추 누르기 · 잠그고 풀기 · 권한 묻기) · 재생바(1.5.1: 앱 안과 알림에서 흐르는 걸음 · 눌러서 옮기기 · 밀어서 치우기, `bar`) · 수면 타이머 실시간 정보 · 빠른 설정 · 위젯(앱을 죽인 뒤 다시 누르기까지) ·
-떠 있는 창 · 뒤로 가기 미리 보기 · 밝기/돌리기/펼치기/글자 크기/배경 색 바꾸기 · 자판 · 지난 버전과 CPU 견주기.
+떠 있는 창 · 뒤로 가기 미리 보기 · 밝기/돌리기/펼치기/글자 크기/배경 색 바꾸기 · 막대 유리(1.5.2: 뒤의 것이 한 번만 비치는지) · 자판 · 지난 버전과 CPU 견주기.
 - 화면(WebView)은 개발자 도구 연결로, 시스템 쪽은 adb 로 본다. 일부만 돌리려면 `test/android_parts` 에 `widget,pip` 처럼 적어 push (다 보고 나면 지울 것).
 - 그림은 실행의 Artifacts(`android-<API>`)와 로그에 모두 남는다. Artifacts 저장소가 막힌 작업 환경에서는 로그에서 꺼냄:
   `gh api repos/omokdie/ullim/actions/jobs/<id>/logs > /tmp/j.log && python3 test/android_shots.py /tmp/j.log /tmp/shots`

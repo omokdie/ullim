@@ -621,6 +621,52 @@ def glass_look(b):
         check(f'{k}_look_no_errors', not pg.errs, pg.errs[:3]); pg.context.close()
 
 
+def glass_once(b):
+    """막대 유리의 가장자리: 뒤로 지나가는 것은 어디에 있든 한 번만, 뒤집히지 않고, 유리 밑으로 들어갈 때 끊기지 않고 비침
+    (1.5.1 까지: 가장자리가 너무 깊은 안쪽을 비춰서 뒤의 글자가 거울처럼 뒤집힌 채 위 · 아래 가장자리에 한 번씩, 거기에 흐리지 않은 옅은 글자가 한 겹 더)"""
+    import io
+    from PIL import Image
+    # ① 어느 크기에서나: 지도의 모든 자리에서 '옆 자리는 옆의 화면을 비춤' (넓이 비 > 0 = 접히거나 뒤집힌 곳이 없음)
+    folds = """async () => { const out = []; for (const f of document.querySelectorAll('#lgDefs filter')) {
+      const fe = f.querySelector('feImage'), im = new Image(); im.src = fe.getAttribute('href'); await im.decode();
+      const W = im.naturalWidth, H = im.naturalHeight, sx = fe.getAttribute('width') / W, sy = fe.getAttribute('height') / H, k = +f.querySelector('feDisplacementMap').getAttribute('scale'), g = new OffscreenCanvas(W, H).getContext('2d');
+      g.drawImage(im, 0, 0); const d = g.getImageData(0, 0, W, H).data, at = (x, y) => [x * sx + k * (d[(y * W + x) * 4] / 255 - .5), y * sy + k * (d[(y * W + x) * 4 + 1] / 255 - .5)]; let min = 9, pull = 0;
+      for (let y = 0; y < H - 1; y++) for (let x = 0; x < W - 1; x++) { const o = at(x, y), r = at(x + 1, y), u = at(x, y + 1); min = Math.min(min, ((r[0] - o[0]) * (u[1] - o[1]) - (r[1] - o[1]) * (u[0] - o[0])) / sx / sy); pull = Math.max(pull, Math.abs(o[1] - y * sy)); }
+      out.push([Math.round(W * sx) + 'x' + Math.round(H * sy), +min.toFixed(2), +pull.toFixed(1)]); } return out; }"""
+    for phone, sizes in ((True, ((320, 690), (384, 832), (832, 384), (900, 1000))), (False, ((900, 620), (1280, 800), (1920, 1080)))):
+        pg, cdp = page(b, *sizes[0], phone=phone); ev = pg.evaluate
+        for mode in ('light', 'rich'):
+            ev(f"__ullim.S.glass = '{mode}'; __ullim.setGlassMode()")
+            for w, h in sizes:
+                pg.set_viewport_size({'width': w, 'height': h}); time.sleep(.4); r = ev(folds); check(f'{mode}_{w}x{h}_never_folds', len(r) == (2 if phone else 1) and all(x[1] > .2 and x[2] > 3 for x in r), r)
+        pg.context.close()
+    # ② 그려진 화면에서: 막대 뒤로 가는 줄 하나를 위에서 아래로 옮기며, 유리에 보이는 또렷한 줄을 셈
+    for phone, w, h, mode in ((True, 384, 832, 'rich'), (True, 384, 832, 'light'), (False, 1100, 700, 'rich')):
+        k = ('phone' if phone else 'pc') + '_' + mode
+        pg, cdp = page(b, w, h, phone=phone, scale=2); ev = pg.evaluate
+        x, top, bot = ev("""mode => { const u = __ullim, m = document.getElementById('main'), add = css => { const n = document.createElement('i'); n.style.cssText = 'position:fixed;left:0;right:0;z-index:1;display:block;' + css; m.append(n); return n; };
+          u.engine.deck.a.pause(); u.S.glass = mode; u.setGlassMode(); document.getElementById('scroller').style.visibility = 'hidden'; document.querySelectorAll('.toast, #toast').forEach(n => n.style.display = 'none');
+          for (const n of document.getElementById('pbarGlass').parentElement.children) if (n.id !== 'pbarGlass') n.style.visibility = 'hidden';
+          add('top:0;bottom:0;background:#101018'); add('top:-9px;height:2px;background:#fff').id = 'probe'; const r = document.getElementById('pbarGlass').getBoundingClientRect(); return [r.left + r.width * .45, Math.round(r.top), Math.round(r.bottom)]; }""", mode); time.sleep(.5)
+        y0, y1 = top - 4, bot + 4
+        def column():
+            im = Image.open(io.BytesIO(pg.screenshot())).convert('L'); return list(im.crop((int(x * 2), y0 * 2, int(x * 2) + 1, y1 * 2)).tobytes())
+        def lines(c):                                           # 둘레보다 또렷이 밝은 곳들 (흐린 번짐은 세지 않음, 4px 안의 것은 한 줄)
+            out = []
+            for i in range(1, len(c) - 1):
+                near = c[max(0, i - 8):i + 9]
+                if c[i] - sum(near) / len(near) >= 5 and c[i] >= c[i - 1] and c[i] > c[i + 1] and (not out or i / 2 + y0 - out[-1] > 4): out.append(i / 2 + y0)
+            return out
+        base, seen = column(), []
+        for y in range(top - 2, bot + 1, 2):
+            ev(f"document.getElementById('probe').style.top = '{y}px'"); seen.append((y, lines([a - z for a, z in zip(column(), base)])))
+        check(f'{k}_seen_once', all(len(r) <= 1 for y, r in seen), [q for q in seen if len(q[1]) > 1][:4])
+        one = [(y, r[0]) for y, r in seen if r]; check(f'{k}_never_flipped', all(q[1] >= p[1] for p, q in zip(one, one[1:])), one)
+        rim = [(y, r) for y, r in seen if 2 <= min(y - top, bot - 2 - y) <= 6]      # 맨 끝 2px 는 가장자리의 빛에 겹침
+        check(f'{k}_flows_under', all(len(r) == 1 and abs(r[0] - y - 1) <= 9 for y, r in rim) and all(abs(a[1] - z[1]) <= 6 for a, z in zip(one, one[1:]) if z[0] - a[0] == 2), rim)
+        pg.context.close()
+
+
 def accents(b):
     """강조 색: 다섯 가지 그라데이션(저마다 두 색 넘게 섞임) — 단추 · 스위치 · 재생 막대에 이어진 색으로, 글자는 또렷하게. 예전 단색 이름은 가까운 그라데이션으로"""
     lum = "c => { const v = c.match(/\\w\\w/g).map(x => parseInt(x, 16) / 255).map(x => x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4); return .2126 * v[0] + .7152 * v[1] + .0722 * v[2]; }"
@@ -752,7 +798,7 @@ def settings(b):
     pg.keyboard.press('Escape'); time.sleep(.4); check('pc_escape_home', ev('__ullim.NAV.view') == 'home'); check('pc_no_errors', not pg.errs, pg.errs[:3]); pg.context.close()
 
 
-PARTS = {f.__name__: f for f in (gestures, sheet_motion, back_preview, pip_and_sleep, remote, song_change, song_slide, next_art, position, covered, layouts, unfold, listening, rushed, quiet, glass_look, accents, flowing, droplet, noti_button, settings)}
+PARTS = {f.__name__: f for f in (gestures, sheet_motion, back_preview, pip_and_sleep, remote, song_change, song_slide, next_art, position, covered, layouts, unfold, listening, rushed, quiet, glass_look, glass_once, accents, flowing, droplet, noti_button, settings)}
 if __name__ == '__main__':
     only = sys.argv[2:] or list(PARTS)
     with sync_playwright() as p:
