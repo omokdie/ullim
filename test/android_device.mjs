@@ -406,11 +406,12 @@ const T = {
         // 밀어서 치움 (14+): 재생 중에는 다시 나오지 않다가 곡이 바뀌면 나옴
         if (SDK >= 34) {
           await at(3); await sleep(800); const y = Math.round((small || box).y) - 60; const wide = +sh('wm size').match(/(\d+)x\d+/)[1]; await sleep(1700);
-          // 손가락을 여러 번에 나눠 옮김: 한 장 그리는 데 오래 걸리는 가상 기기는 한 번에 쓸면 옮긴 것을 한꺼번에 받아 '제자리에서 뗌'으로 알 때가 있음
-          const drag = (a, b, n = 14) => sh([`input motionevent DOWN ${Math.round(wide * a)} ${y}`, ...Array.from({ length: n }, (_, i) => `input motionevent MOVE ${Math.round(wide * (a + (b - a) * (i + 1) / n))} ${y}`), `sleep .3; input motionevent UP ${Math.round(wide * b)} ${y}`].join('; '));
-          const flick = (ms, a, b) => sh(`input swipe ${Math.round(wide * a)} ${y} ${Math.round(wide * b)} ${y} ${ms}`), ways = [['drag', () => drag(.16, .95)], ['320', () => flick(320, .16, .97)], ['drag back', () => drag(.84, .05)], ['700', () => flick(700, .84, .03)]];
-          let off = false; for (const [name, go] of ways) { go(); if (off = await until(() => !recs().length, 4000, 500)) { info.swiped = name; break; } }
-          if (!check('bar_card_swipes_away', off, [recs().map(b => b.slice(0, 300)), sh('logcat -d -b events').split('\n').filter(l => /notification_(cancel|canceled|enqueue)/.test(l) && l.includes(PKG)).slice(-6)])) shot('36-bar-swipe');
+          // 손짓: 16+ 는 나눠서 끌면 늘 치워짐. 14 · 15 의 가상 기기는 천천히 끌면 제자리로 돌아가고 빠르게 쓸어도 넷에 하나쯤만 알아챔(카드는 손가락을 따라옴) → 여러 번 해 보고, 그래도 안 되면 건너뜀
+          const drag = (a, b, n = 14) => sh([`input motionevent DOWN ${Math.round(wide * a)} ${y}`, ...Array.from({ length: n }, (_, i) => `input motionevent MOVE ${Math.round(wide * (a + (b - a) * (i + 1) / n))} ${y}`), `input motionevent UP ${Math.round(wide * b)} ${y}`].join('; '));
+          const flick = (a, b) => sh(`input swipe ${Math.round(wide * a)} ${y} ${Math.round(wide * b)} ${y} 300`), ways = [() => drag(.16, .95), () => flick(.16, .97), () => drag(.84, .05), () => flick(.84, .03)], tries = SDK >= 36 ? ways : Array.from({ length: 10 }, (_, i) => ways[i % 2 * 2 + 1]);
+          let off = false; for (const go of tries) { info.swipes = (info.swipes || 0) + 1; go(); if (off = await until(() => !recs().length, 3000, 400)) break; }
+          if (!off && SDK < 36) console.log('    (밀어서 치우기를 가상 기기가 못 알아챔 — 건너뜀)');
+          else if (!check('bar_card_swipes_away', off, [recs().map(b => b.slice(0, 300)), sh('logcat -d -b events').split('\n').filter(l => /notification_(cancel|canceled|enqueue)/.test(l) && l.includes(PKG)).slice(-6)])) shot('36-bar-swipe');
           else { await sleep(9000); check('bar_card_stays_away', !recs().length && await c.p.ev('!__ullim.engine.deck.a.paused'), recs().map(b => b.slice(0, 300))); key('next'); check('bar_card_comes_back', await until(own, 8000, 600), ids(recs())); }
         }
         await shut(); if (!await until(own, 4000, 500)) key('next');
@@ -423,28 +424,6 @@ const T = {
       } else await shut();
     }
     sh('cmd power set-mode 0'); sh('dumpsys battery reset'); await c.p.ev("__ullim.S.repeat = 'all'"); if (!await c.p.ev('__ullim.engine.deck.a.paused')) key('play');
-  },
-  /** (실험) 어떤 손짓이 먹히는지 */
-  async dismiss(c) {
-    if (SDK < 34) return;
-    const at = x => c.p.ev(`__ullim.engine.deck.a.currentTime = ${x}`);
-    await launch(); await c.p.ev("__ullim.closePlayer(); __ullim.go('home'); __ullim.S.repeat = 'all'; void __ullim.playIndex(0)"); await until(() => c.p.ev('!__ullim.engine.deck.a.paused && __ullim.engine.deck.a.currentTime > 1'), 15000);
-    await home(); key('pause'); await sleep(1500); await open(); const box = await until(() => btn('w_title'), 15000, 900); if (!check('dismiss_card', !!box)) return;
-    const y = Math.round(box.y); key('play'); await sleep(2500);
-    const wide = +sh('wm size').match(/(\d+)x\d+/)[1], X = f => Math.round(wide * f), log = [];
-    const drag = (a, b, n, end) => sh([`input motionevent DOWN ${X(a)} ${y}`, ...Array.from({ length: n }, (_, i) => `input motionevent MOVE ${X(a + (b - a) * (i + 1) / (n + 1))} ${y}`), `${end}input motionevent UP ${X(b)} ${y}`].join('; '));
-    const G = { go: () => drag(.16, .95, 14, ''), stop: () => drag(.16, .95, 14, 'sleep .3; '), few: () => drag(.16, .95, 6, ''), f300: () => sh(`input swipe ${X(.16)} ${y} ${X(.97)} ${y} 300`), f450: () => sh(`input swipe ${X(.16)} ${y} ${X(.97)} ${y} 450`), b300: () => sh(`input swipe ${X(.84)} ${y} ${X(.03)} ${y} 300`) };
-    // 끄는 도중의 모습
-    sh([`input motionevent DOWN ${X(.16)} ${y}`, ...[.2, .25, .3, .35, .4, .45].map(v => `input motionevent MOVE ${X(v)} ${y}`)].join('; ')); shot('39-mid'); sh(`input motionevent MOVE ${X(.3)} ${y}; input motionevent UP ${X(.2)} ${y}`); await sleep(2500); shot('39-mid-back');
-    for (let r = 0; r < 4; r++) for (const [k, go] of Object.entries(G)) {
-      if (!recs().length) { key('next'); if (!await until(own, 8000, 500)) { log.push([k, 'no card']); continue; } await sleep(2500); }
-      await at(2); await sleep(1200); const t = Date.now(); go(); const ms = Date.now() - t, ok = await until(() => !recs().length, 3500, 400); log.push([k, ok ? 1 : 0, ms]);
-      if (!ok && log.filter(v => v[1] === 0).length < 4) shot(`38-after-${k}-${r}`);
-    }
-    const sum = {}; for (const [k, ok] of log) { sum[k] = sum[k] || [0, 0]; sum[k][1]++; if (ok === 1) sum[k][0]++; }
-    console.log('    손짓', y, JSON.stringify(sum), JSON.stringify(log)); result.info.dismiss = sum;
-    console.log(sh('dumpsys activity service com.android.systemui/.SystemUIService NotificationDismissibilityProviderImpl').slice(0, 900)); console.log(sh('dumpsys activity service com.android.systemui/.SystemUIService KeyguardStateController').slice(0, 1500));
-    await shut();
   },
   /** 빠른 설정 버튼 */
   async tiles(c) {
