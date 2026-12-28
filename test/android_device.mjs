@@ -528,7 +528,11 @@ for (const k of ONLY.length ? ['boot', ...ONLY.filter(x => x !== 'boot')] : Obje
   if (no) {
     shot('anr-' + k); console.log(no.replace(/^/gm, '   | '));
     if (!/HardwareRenderer\.n(SyncAndDrawFrame|SetStopped|Pause)/.test(no)) check(k + '_no_anr', false); else console.log('   (그리기를 기다리다 늦음 — 가상 기기 탓)');
-    const go = ui().find(n => /^(대기|Wait)$/.test(n.text)); if (go) { tap(go); await sleep(1500); }
+    for (let i = 0, hit = false; i < 5; i++) {        // [대기]를 눌러 창을 치움. 남아 있으면 다음 부분의 누르기가 [앱 닫기]에 맞아 앱이 꺼짐 → 정말 사라졌는지까지
+      const go = ui().find(n => /^(대기|Wait)$/.test(n.text));
+      if (go) { tap(go); hit = true; } else if (hit || i) break;
+      await sleep(1500);
+    }
   }
   if (ctx.p && ctx.p.errs.length) { check(k + '_no_js_errors', false, ctx.p.errs.slice(0, 3)); ctx.p.errs = []; }
   console.log(`   ${((Date.now() - t) / 1000).toFixed(0)}s`);
