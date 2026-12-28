@@ -1,5 +1,6 @@
 package kr.ullim.player;
 
+import android.annotation.TargetApi;
 import android.app.KeyguardManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
@@ -80,10 +81,18 @@ public class PlaybackService extends Service {
     final BroadcastReceiver noisy = new Noisy();
     /** 화면이 꺼지거나 잠금이 풀림 → 그때에 맞는 알림 모양으로 */
     static class Guard extends BroadcastReceiver {
-        @Override public void onReceive(Context c, Intent i) { relook(); }
+        @Override public void onReceive(Context c, Intent i) {
+            final PlaybackService s = inst;
+            if (s == null) return;
+            final String a = i.getAction();
+            if (Intent.ACTION_USER_PRESENT.equals(a)) s.away = false;                            // 이 방송은 시스템의 '잠김' 값이 바뀌기 조금 전에 오므로 그 값을 다시 묻지 않음
+            else { s.away = true; s.idle.removeCallbacks(LOOK); if (Intent.ACTION_SCREEN_ON.equals(a)) s.idle.postDelayed(LOOK, 1200); }      // 켜지면서 바로 풀리는 휴대폰(지문): 두 방송의 차례가 바뀌어도 되게 조금 뒤에 한 번 더
+            relook();
+        }
     }
+    static final Runnable LOOK = PlaybackService::relook;
     final BroadcastReceiver guard = new Guard();
-    boolean guardOn;
+    boolean guardOn, away;
 
     /** 재생 알림이 떠 있거나 곧 뜸 */
     static boolean running() { PlaybackService s = inst; return starting || s != null && !s.closing; }
@@ -124,6 +133,7 @@ public class PlaybackService extends Service {
         PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
         wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ullim:playback");
         wakeLock.setReferenceCounted(false);
+        away = locked();
         if (Build.VERSION.SDK_INT >= 33) {
             IntentFilter f = new IntentFilter(Intent.ACTION_SCREEN_OFF);
             f.addAction(Intent.ACTION_SCREEN_ON);
@@ -215,7 +225,10 @@ public class PlaybackService extends Service {
     static boolean likesOwn(Context c) { return Build.VERSION.SDK_INT >= 33 && c.getSharedPreferences("ullim", MODE_PRIVATE).getBoolean("ownCard", true); }
     boolean locked() { return !((PowerManager) getSystemService(POWER_SERVICE)).isInteractive() || ((KeyguardManager) getSystemService(KEYGUARD_SERVICE)).isKeyguardLocked(); }
     /** 지금 띄울 모양 */
-    boolean ownNow() { return likesOwn(this) && canOwn(this) && !locked(); }
+    boolean ownNow() {
+        if (away && !locked()) away = false;
+        return !away && likesOwn(this) && canOwn(this);
+    }
     /** 설정 · 권한 · 잠금이 바뀜 → 모양이 달라질 때만 다시 띄움 */
     static void relook() { final PlaybackService s = inst; if (s != null && !s.closing && s.notified && s.own != s.ownNow()) s.foreground(); }
     /** 앨범 색이 바뀜 (울림 모양에만 보임) */
@@ -231,7 +244,7 @@ public class PlaybackService extends Service {
             Notification n = build();
             if (Build.VERSION.SDK_INT >= 29) startForeground(NID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
             else startForeground(NID, n);
-        } catch (Exception e) { /* not allowed right now — keep playing without notification */ }
+        } catch (Exception e) { android.util.Log.w("Ullim", "재생 알림을 띄우지 못함", e); }      // 지금은 허락되지 않음 → 알림 없이 재생만
     }
 
     PendingIntent openApp(int code) {
@@ -259,7 +272,7 @@ public class PlaybackService extends Service {
                 .setCategory(Notification.CATEGORY_TRANSPORT);
         if (Build.VERSION.SDK_INT >= 31) b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
         final PendingIntent close = PendingIntent.getService(this, 13, new Intent(this, PlaybackService.class).setAction(A_CLOSE), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        if (own) return dress(b.setDeleteIntent(playing ? null : close)).build();       // 14+ 는 재생 중에도 밀어서 치울 수 있음 → 소리는 그대로 두고 다음에 바뀔 때 다시 나옴
+        if (own) return V33.dress(this, b.setDeleteIntent(playing ? null : close)).build();       // 14+ 는 재생 중에도 밀어서 치울 수 있음 → 소리는 그대로 두고 다음에 바뀔 때 다시 나옴
         if (Now.cover != null) b.setLargeIcon(Now.cover);       // 큰 그림은 미디어 정보(MediaMetadata)로 — 알림에는 작은 것으로 메모리를 아낌
         // 무작위 · 이전 · 재생 · 다음 · 반복 (가운데 재생을 기준으로 좌우 대칭, 아이콘은 앱과 같은 24dp 벡터) — 접힌 알림에는 이전 · 재생 · 다음
         b.addAction(act(shuffleIcon(), shuffleLabel(), A_SHUFFLE, 14));
@@ -273,18 +286,21 @@ public class PlaybackService extends Service {
     }
 
     /** 울림 모양: 위젯과 같은 색 · 단추로 그린 알림 (접었을 때 48dp, 펼치면 다섯 단추) */
-    Notification.Builder dress(Notification.Builder b) {
-        final NotificationManager m = getSystemService(NotificationManager.class);
-        if (m.getNotificationChannel(CH_OWN) == null) {
-            NotificationChannel ch = new NotificationChannel(CH_OWN, "재생 컨트롤 (울림 모양)", NotificationManager.IMPORTANCE_DEFAULT);      // '무음' 칸 아래로 밀리지 않게 보통 중요도, 소리 · 진동은 없음
-            ch.setShowBadge(false);
-            ch.setSound(null, null);
-            ch.enableVibration(false);
-            ch.setDescription("울림 아이콘과 앨범 색으로 그린 재생 알림");
-            m.createNotificationChannel(ch);
+    @TargetApi(33)
+    static final class V33 {
+        static Notification.Builder dress(PlaybackService s, Notification.Builder b) {
+            final NotificationManager m = s.getSystemService(NotificationManager.class);
+            if (m.getNotificationChannel(CH_OWN) == null) {
+                NotificationChannel ch = new NotificationChannel(CH_OWN, "재생 컨트롤 (울림 모양)", NotificationManager.IMPORTANCE_DEFAULT);      // '무음' 칸 아래로 밀리지 않게 보통 중요도, 소리 · 진동은 없음
+                ch.setShowBadge(false);
+                ch.setSound(null, null);
+                ch.enableVibration(false);
+                ch.setDescription("울림 아이콘과 앨범 색으로 그린 재생 알림");
+                m.createNotificationChannel(ch);
+            }
+            return b.setColor(Now.pal[Screen.isNight(s.getResources().getConfiguration()) ? 0 : 4]).setColorized(true)      // 알림의 바탕도 앨범 색으로 (재생 중인 서비스의 알림에만 됨)
+                    .setCustomContentView(s.card(false)).setCustomBigContentView(s.card(true));
         }
-        final boolean night = (getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES;
-        return b.setColor(Now.pal[night ? 0 : 4]).setColorized(true).setCustomContentView(card(false)).setCustomBigContentView(card(true));      // 알림의 바탕도 앨범 색으로 (재생 중인 서비스의 알림에만 됨)
     }
     android.widget.RemoteViews card(boolean big) {
         final android.widget.RemoteViews v = new android.widget.RemoteViews(getPackageName(), big ? R.layout.n_card_big : R.layout.n_card);
@@ -321,6 +337,7 @@ public class PlaybackService extends Service {
         closing = true;
         idle.removeCallbacks(idleClose);
         idle.removeCallbacks(widgetTick);
+        idle.removeCallbacks(LOOK);
         metaSet = stateSet = notified = false;
         noisy(false);
         if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();

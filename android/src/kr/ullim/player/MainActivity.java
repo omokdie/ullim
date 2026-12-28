@@ -155,7 +155,8 @@ public class MainActivity extends Activity {
         super.onStart();
         if (Now.playing && Now.alive() && PlaybackService.inst == null) PlaybackService.update(this);     // 뒤에서 재생을 시작해 알림을 못 띄웠던 때
         final String n = SleepLive.state(this) + PlaybackService.canOwn(this);
-        if (!n.equals(noti)) { if (!noti.isEmpty()) { PlaybackService.relook(); js("window.__ullimSys && window.__ullimSys()"); } noti = n; }      // 휴대폰 설정에서 울림의 알림을 켜거나 끄고 돌아옴
+        if (!n.equals(noti)) { if (!noti.isEmpty()) js("window.__ullimSys && window.__ullimSys()"); noti = n; }      // 휴대폰 설정에서 울림의 알림을 켜거나 끄고 돌아옴
+        PlaybackService.relook();
         started = true;
     }
     private String noti = "";
