@@ -9,6 +9,6 @@ PLUG=${PLUG:-/home/claude/dl/x/nsisres/plugins/x86-unicode}
 mkdir -p "$ROOT/dist"
 cd "$ROOT/build/installer"
 NSISDIR="$NSIS" "$MAKENSIS" -V2 -INPUTCHARSET UTF8 \
-  -DPLUGINS="$PLUG" -DICON="$ROOT/assets/ullim.ico" -DSRC="$ROOT/build/win/Ullim" \
+  -DVERSION="$VER" -DPLUGINS="$PLUG" -DICON="$ROOT/assets/ullim.ico" -DSRC="$ROOT/build/win/Ullim" \
   -DOUTFILE="$ROOT/dist/Ullim-Setup-$VER.exe" ullim.nsi
 ls -la "$ROOT/dist/Ullim-Setup-$VER.exe"

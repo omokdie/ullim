@@ -29,6 +29,8 @@ echo "old: $(reg DisplayVersion) $(reg EstimatedSize)"
 
 "$W" "$NEW" /S > "$LOG/new.log" 2>&1; echo "new /S: $?"; "$WS" -w
 echo "new: $(reg DisplayVersion) $(reg EstimatedSize)"
+VER=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1]))['version'])" "$ROOT/desktop/package.json")
+case "$(reg DisplayVersion)" in *"=\"$VER\""*) ;; *) bad "DisplayVersion: $(reg DisplayVersion) (새 버전은 $VER)" ;; esac
 for f in dxcompiler.dll dxil.dll vk_swiftshader.dll vk_swiftshader_icd.json vulkan-1.dll; do [ -e "$D/$f" ] && bad "left $f"; done
 [ "$(ls "$D/locales" | tr '\n' ' ')" = "en-US.pak ko.pak " ] || bad "locales: $(ls "$D/locales")"
 cmp -s "$D/Ullim.exe" "$ROOT/build/win/Ullim/Ullim.exe" || bad "Ullim.exe differs from build/win"

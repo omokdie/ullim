@@ -290,7 +290,10 @@ const T = {
     if (y.promoted) check('promoted_ongoing', /PROMOTED_ONGOING/.test(mine), (mine.match(/flags=.*/) || [])[0]);      // 16.0 은 띄우지 않는 휴대폰이 있음 (그때는 보통 알림)
     result.info.live = { flags: (mine.match(/flags=.*/) || [])[0], template: (mine.match(/android\.template=.*/) || [])[0], state: y.live, promoted: y.promoted };
     await home(); await sleep(4000); shot('20-live-chip');
-    sh('cmd statusbar expand-notifications'); await sleep(4000); shot('21-shade'); sh('cmd statusbar collapse'); await sleep(1200);
+    sh('cmd statusbar expand-notifications'); await sleep(4000); shot('21-shade');
+    const all = sh('dumpsys notification --noredact').split('NotificationRecord(').slice(1).filter(b => b.slice(0, 200).includes(`pkg=${PKG} `));      // 수면 타이머와 재생 알림이 '울림 2' 한 줄로 묶이면 단추가 가려짐
+    check('not_bundled', !all.some(b => /ranker_group|Aggregate_/.test(b)), all.map(b => b.slice(0, 260)));
+    sh('cmd statusbar collapse'); await sleep(1200);
     sh('input keyevent KEYCODE_SLEEP'); await sleep(3000); sh('input keyevent KEYCODE_WAKEUP'); await sleep(4000); shot('22-lockscreen-live'); await wake();
     await c.p.ev("__ullimCommand('sleepOff')"); await sleep(900);
     check('sleep_notification_gone', !sh('dumpsys notification --noredact').split('NotificationRecord(').some(b => b.includes(`pkg=${PKG}`) && /id=8\b/.test(b)));
@@ -317,7 +320,7 @@ const T = {
       result.info.card = { play: [k.desc, k.w, k.h], system: ui().some(n => /actionPlayPause/.test(n.id)), buttons: ui().filter(n => n.id.startsWith(PKG)).map(n => n.id.split('/')[1]) };
       check('card_replaces_player', !result.info.card.system, result.info.card);
       shot('26-shade-card-paused');
-      tap(k); check('card_plays', await until(() => c.p.ev('!__ullim.engine.deck.a.paused'), 6000)); await sleep(1500); tap(k); check('card_pauses', await until(() => c.p.ev('__ullim.engine.deck.a.paused'), 6000)); await sleep(2500);
+      tap(k); check('card_plays', await until(() => c.p.ev('!__ullim.engine.deck.a.paused'), 6000)); await sleep(1500); shot('25-shade-card-playing'); tap(k); check('card_pauses', await until(() => c.p.ev('__ullim.engine.deck.a.paused'), 6000)); await sleep(2500);
       const sfl = btn('n_shuffle'), at = n => n && [n.desc, n.x, n.y, n.w, n.h];
       if (sfl) {      // 펼쳐진 알림일 때만 보임
         const was = await c.p.ev('__ullim.S.shuffle'); let ok = false, n = 0;

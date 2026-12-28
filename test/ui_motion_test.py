@@ -592,6 +592,12 @@ def glass_look(b):
                 r = ev(plate, sel); check(f'{k}_{theme}_{sel}', r is None or ('gradient' in r[0] and 'inset' in r[1]), r)
             ev("__ullim.go('set')"); time.sleep(.4); r = ev(plate, '.sgroup .gc'); check(f'{k}_{theme}_plate', r and 'gradient' in r[0] and 'inset' in r[1], r)
         if not phone: check('pc_bends', 'url(' in ev(blur, 'pbarGlass'), ev(blur, 'pbarGlass'))       # '풍부하게': 가장자리 굴절
+        # 재생 화면을 연 채 밝고 어두움이 바뀌면 배경의 빛도 곧바로 그 밝기로 (곡이 바뀔 때까지 옛 밝기로 남아 글자가 묻히던 것). 곡이 막 바뀌어 홈의 빛을 미뤄 둔 때에도
+        top = "(() => { const n = [...document.querySelectorAll('#plBg i')].sort((a, b) => b.style.zIndex - a.style.zIndex)[0]; return ['--c', '--c2', '--c3'].map(k => n.style.getPropertyValue(k)); })()"
+        ev('__ullim.openPlayer()'); settle(pg); ev('void __ullim.playIndex(2)'); time.sleep(.45)
+        for theme in ('dark', 'light', 'dark'):
+            r = ev(f"(() => {{ __ullim.S.theme = '{theme}'; __ullim.applyTheme(); return [{top}, __ullim.lights(), document.documentElement.style.getPropertyValue('--amb')]; }})()"); check(f'{k}_player_{theme}_light', r[0] == r[1] and r[2] == r[1][0], r)
+        ev('__ullim.closePlayer()'); settle(pg)
         ev("__ullim.S.glass = 'off'; __ullim.setGlassMode()"); time.sleep(.2)
         for v in ('home', 'fx', 'eq', 'set'):
             ev(f"__ullim.go('{v}')"); time.sleep(.35)

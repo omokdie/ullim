@@ -302,6 +302,8 @@ public class PlaybackService extends Service {
                 m.createNotificationChannel(ch);
             }
             return b.setColor(Now.pal[Screen.isNight(s.getResources().getConfiguration()) ? 0 : 4]).setColorized(true)      // 알림의 바탕도 앨범 색으로 (재생 중인 서비스의 알림에만 됨)
+                    .setLocalOnly(true)                                                                                    // 미디어 알림이 아니라서 그냥 두면 멈출 때마다 갤럭시 워치에도 뜸
+                    .setGroup(CH_OWN)                                                                                      // 묶음을 따로 두지 않으면 수면 타이머 알림과 한 줄로 묶여 단추가 가려짐
                     .setCustomContentView(s.card(false)).setCustomBigContentView(s.card(true));
         }
     }
