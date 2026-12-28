@@ -248,7 +248,7 @@ input, select { font: inherit; color: inherit; }
 .sbar .st { position: absolute; left: 0; right: 0; top: 8px; height: 6px; border-radius: 3px; overflow: hidden; background: var(--track); }
 .sbar .st i { position: absolute; inset: 0; background: var(--grad); transform-origin: 0 50%; transform: scaleX(0); will-change: transform; }
 /* 손잡이 없이 선으로만 된 막대(휴대폰 미니 플레이어 · 작은 창): 온 길이의 조각을 옆으로 밀어 넣음. 앞 끝 3px 가 옅게 번져 있어서 화면 점보다 잘게 움직여도 그대로 보임 (딱 잘린 끝은 화면 점 하나를 다 갈 때까지 멈춰 있다가 띡 옮겨 감) */
-.pprog i, .pip-prog i { position: absolute; inset: 0; background: linear-gradient(90deg, var(--g1), var(--g2) 52%, var(--g3) calc(100% - 3px), transparent); transform: translateX(-100%); will-change: transform; }
+.pprog i, .pip-prog i { --tip: 10px; position: absolute; inset: 0; right: calc(var(--tip) * -1); background: linear-gradient(90deg, var(--g1), var(--g2) 52%, var(--g3) calc(100% - var(--tip)), transparent); transform: translateX(-100%); will-change: transform; }
 .sbar .sk { position: absolute; left: 0; right: 24px; top: 3px; height: 16px; will-change: transform; pointer-events: none; }
 .sbar .sk b { position: absolute; left: 0; top: 0; width: 24px; height: 16px; border-radius: 8px; background: var(--knob); box-shadow: var(--knob-sh); transition: transform .3s var(--ease-spring); }
 .sbar:has(input:active) .sk b { transform: scale(1.22, 1.32); background: var(--knob-on); }
@@ -1099,7 +1099,7 @@ html.pip .app, html.pip .player, html.pip .toast, html.pip .modal, html.pip .amb
 .pip.sing .pip-art { position: absolute; left: 5.5vw; bottom: calc(var(--ph) * 11); width: min(8vw, var(--ph) * 15); border-radius: 24%; }
 .pip.sing .pip-s { display: block; position: fixed; left: calc(5.5vw + min(8vw, var(--ph) * 15) + 2.4vw); right: 5vw; bottom: calc(var(--ph) * 11); line-height: min(8vw, var(--ph) * 15); font-size: clamp(8px, min(3.7vw, var(--ph) * 7.4), 18px); font-weight: 600; opacity: .7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pip-prog { position: absolute; left: 5.5vw; right: 5.5vw; bottom: calc(var(--ph) * 4.4); height: max(2px, var(--ph) * 1.2); border-radius: 4px; background: var(--track); overflow: hidden; }
-.pip-prog i { background: linear-gradient(90deg, var(--tint), var(--tint2) calc(100% - 3px), transparent); }
+.pip-prog i { background: linear-gradient(90deg, var(--tint), var(--tint2) calc(100% - var(--tip)), transparent); }
 .pip-ctl { display: none; }
 .pip-ctl:not(:empty) { position: absolute; right: 8px; bottom: calc(var(--ph) * 11); display: flex; align-items: center; gap: 2px; padding: 3px 5px; border-radius: 26px; background: color-mix(in srgb, var(--bg) 70%, transparent); opacity: 0; transition: opacity .2s; }
 .pip:hover .pip-ctl, .pip-ctl:focus-within { opacity: 1; }

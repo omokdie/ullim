@@ -3979,13 +3979,13 @@ const WAVE = (() => {
   return { ...w, on: () => PL.open && narrow() && !PIP.on && w.w > 0, get w() { return w.w; } };
 })();
 /* 재생 막대의 흐름 (js/flow.js). 물결 막대는 화면 시계(vizFrame)가 돌 때는 거기서 장마다 자리를 읽고, 시계가 쉴 때만 여기서 */
-const seekPart = [$('seekFill'), $('seekKnob'), $('pprogFill'), $('pipFill')], CLOCK = songClock(), slide = (n, f) => { n.style.transform = `translateX(${((f - 1) * 100).toFixed(3)}%)`; };
+const seekPart = [$('seekFill'), $('seekKnob'), $('pprogFill'), $('pipFill')], CLOCK = songClock(), slide = (n, f) => { n.style.transform = `translateX(${((f - 1) * 100).toFixed(3)}%)`; }, TIP = 10;      // TIP: app.css 의 --tip
 const FLOW = flow({
   bars: [
     { el: seek, on: () => !narrow() && !PIP.on, put(f) { seekPart[0].style.transform = `scaleX(${f.toFixed(5)})`; seekPart[1].style.transform = `translateX(${(f * 100).toFixed(3)}%)`; } },
-    { el: $('pprogFill').parentNode, on: () => narrow() && !PIP.on && !$('pbar').hasAttribute('aria-hidden'), put(f) { slide(seekPart[2], f); } },
+    { el: $('pprogFill').parentNode, on: () => narrow() && !PIP.on && !$('pbar').hasAttribute('aria-hidden'), soft: TIP, put(f) { slide(seekPart[2], f); } },
     { el: $('pWave'), on: () => WAVE.on(), put(f) { if (!VIZ.raf && !VIZ.timer) WAVE.to(f); } },
-    { el: $('pipFill').parentNode, on: () => PIP.on, put(f) { slide(seekPart[3], f); } },
+    { el: $('pipFill').parentNode, on: () => PIP.on, soft: TIP, put(f) { slide(seekPart[3], f); } },
   ],
   read: barPos, awake: uiOn, wait: () => document.documentElement.classList.contains('sheeting'), beat: { len: BEAT.len, at: () => BEAT.at },
   step() { if (timeInBar()) updateTimeUI(); },

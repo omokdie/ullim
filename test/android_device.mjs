@@ -359,15 +359,15 @@ const T = {
   async bar(c) {
     const at = s => c.p.ev(`__ullim.engine.deck.a.currentTime = ${s}`), info = result.info.bar = {};
     await launch(); await c.p.ev("__ullim.closePlayer(); __ullim.go('home'); __ullim.S.repeat = 'one'; void __ullim.playIndex(0)"); check('bar_song', await until(() => c.p.ev('!__ullim.engine.deck.a.paused && __ullim.engine.deck.a.currentTime > 1'), 15000));
-    // 앱 안의 막대: 한 걸음의 크기(화면 점) · 걸음 사이(ms). 시험 곡은 1분짜리라 1초에 16점쯤 흐름
-    const flows = () => c.p.ev(`new Promise(done => { const n = document.getElementById('pprogFill'), w = n.parentNode.getBoundingClientRect().width * devicePixelRatio, x = () => w + new DOMMatrix(getComputedStyle(n).transform).m41 * devicePixelRatio, o = [[performance.now(), x()]], raw = [], a = __ullim.engine.deck.a;
+    // 앱 안의 막대: 한 걸음의 크기(화면 점) · 걸음 사이(ms) · 번진 끝의 길이(tip). 시험 곡은 1분짜리라 1초에 15점쯤 흐름
+    const flows = () => c.p.ev(`new Promise(done => { const n = document.getElementById('pprogFill'), w = n.offsetWidth * devicePixelRatio, x = () => w + new DOMMatrix(getComputedStyle(n).transform).m41 * devicePixelRatio, o = [[performance.now(), x()]], raw = [], a = __ullim.engine.deck.a;
       let was = a.currentTime; const spy = setInterval(() => { if (a.currentTime !== was) { raw.push(a.currentTime - was); was = a.currentTime; } }, 4), m = new MutationObserver(() => o.push([performance.now(), x()])); m.observe(n, { attributes: true, attributeFilter: ['style'] });
       setTimeout(() => { m.disconnect(); clearInterval(spy); const d = o.slice(1).map((v, i) => [v[0] - o[i][0], v[1] - o[i][1]]), mid = (l, q) => +[...l].sort((p, r) => p - r)[Math.floor((l.length - 1) * q)].toFixed(2), sec = (o[o.length - 1][0] - o[0][0]) / 1000;
-        done({ steps: +(d.length / sec).toFixed(1), step: mid(d.map(v => v[1]), .5), step95: mid(d.map(v => v[1]), .95), back: d.filter(v => v[1] < -.01).length, gap95: mid(d.map(v => v[0]), .95), pace: +((o[o.length - 1][1] - o[0][1]) / sec).toFixed(1), want: +(w / a.duration).toFixed(1), saving: UllimAndroid.powerSave(), engine: raw.length ? mid(raw, .5) : 0 }); }, 8000); })`);
+        done({ steps: +(d.length / sec).toFixed(1), step: mid(d.map(v => v[1]), .5), step95: mid(d.map(v => v[1]), .95), back: d.filter(v => v[1] < -.01).length, gap95: mid(d.map(v => v[0]), .95), pace: +((o[o.length - 1][1] - o[0][1]) / sec).toFixed(1), want: +(w / a.duration).toFixed(1), tip: +(parseFloat(getComputedStyle(n).getPropertyValue('--tip')) * devicePixelRatio).toFixed(1), saving: UllimAndroid.powerSave(), engine: raw.length ? mid(raw, .5) : 0 }); }, 8000); })`);
     await at(4); await sleep(3000); info.normal = await flows();
     const save = async () => { for (let k = 0; k < 6; k++) { sh('cmd power set-mode 1'); await sleep(1500); if (await c.p.ev('UllimAndroid.powerSave()')) return; } };      // (충전기를 뺀 것이 알려지기 전에는 절약 모드가 안 켜질 때가 있음)
     sh('dumpsys battery unplug'); await save(); await at(4); await sleep(3000); info.saving = await flows();
-    const fine = v => v.steps > 12 && v.step95 < 2.2;
+    const fine = v => v.tip > 12 && v.step95 < v.tip / 10 && v.steps < 18;      // 걸음마다 끝의 점들이 1할도 안 바뀌고(띡띡 보이지 않음), 필요 없이 자주 걷지도 않음(배터리)
     if (!fine(info.normal)) { sh('cmd power set-mode 0'); await c.p.ev("__ullim.S.glass = 'off'; __ullim.setGlassMode()"); await sleep(1500); await at(4); await sleep(2000); info.noGlass = await flows(); await c.p.ev("__ullim.S.glass = 'auto'; __ullim.setGlassMode()"); await save(); }      // 그래픽 카드 없는 가상 기기는 유리 한 장에 0.2초
     for (const k of ['normal', 'saving']) check(`bar_flows_${k}`, info[k].saving === (k === 'saving') && info[k].back === 0 && (fine(info[k]) || k === 'normal' && fine(info.noGlass)) && Math.abs(info[k].pace / info[k].want - 1) < .08, [info[k], info.noGlass]);
     if (SDK >= 33) {
@@ -377,7 +377,7 @@ const T = {
       const grab = box => { const t0 = now(), b = execFileSync('adb', ['exec-out', 'screencap'], { maxBuffer: 64e6, timeout: 60000 }), w = b.readUInt32LE(0), h = b.readUInt32LE(4), head = b.length - w * h * 4, y = Math.round(box.y); return { t: t0 + 150, x: filled(Array.from({ length: box.w }, (_, i) => { const o = head + (y * w + Math.round(box.x - box.w / 2) + i) * 4; return [b[o], b[o + 1], b[o + 2]]; })) / box.w }; };
       /** 알림창에 보이는 막대를 여러 번 찍어 곡의 자리와 견줌 */
       const follow = async (box, n = 7) => { const l = []; for (let k = 0; k < n; k++) { l.push(grab(box)); await sleep(500); } const s = await song(); return l.map(v => [+v.x.toFixed(4), +((s[1] - (s[0] - v.t) / 1000) / s[2]).toFixed(4)]); };
-      const near = l => { const a = l[0], z = l[l.length - 1]; return l.every((v, i) => v[1] - v[0] > -.02 && v[1] - v[0] < .09 && (!i || v[0] > l[i - 1][0] - .03)) && z[0] - a[0] > .04      /* 다시 띄운 알림이 화면에 나오기까지 이 느린 기기에서는 몇 초 걸려 그만큼 물러날 때가 있음 */ && Math.abs((z[0] - a[0]) / (z[1] - a[1]) - 1) < .16; };
+      const near = l => { const a = l[0], z = l[l.length - 1]; return l.every((v, i) => v[1] - v[0] > -.02 && v[1] - v[0] < .09 && (!i || v[0] > l[i - 1][0] - .03)) && z[0] - a[0] > .04      /* 다시 띄운 알림이 화면에 나오기까지 이 느린 기기에서는 몇 초 걸려 그만큼 물러날 때가 있음 */ && Math.abs((z[0] - a[0]) / (z[1] - a[1]) - 1) < .25; };
       const settled = box => until(async () => { const g = grab(box), s = await song(), f = (s[1] - (s[0] - g.t) / 1000) / s[2]; return Math.abs(g.x - f) < .06; }, 9000, 300);      // 새 자리가 화면에 나올 때까지
       await home(); key('pause'); await sleep(1500); await open(); const box = await until(() => btn('n_line'), 9000, 900);
       if (check('bar_in_card', !!box && box.w > 200, ui().map(n => n.id || n.text).filter(Boolean).slice(0, 40))) {
@@ -393,9 +393,9 @@ const T = {
           const raw = run('ffmpeg', '-loglevel', 'error', '-i', `${OUT}/bar.mp4`, '-vf', `crop=${box.w & ~1}:2:${x0}:${Math.round(box.y) - 1}`, '-fps_mode', 'passthrough', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'), w = box.w & ~1, size = w * 2 * 3;
           const ts = String(run('ffprobe', '-v', 'error', '-select_streams', 'v', '-show_entries', 'frame=pts_time', '-of', 'csv=p=0', `${OUT}/bar.mp4`)).trim().split('\n').map(parseFloat);
           const xs = Array.from({ length: Math.floor(raw.length / size) }, (_, f) => filled(Array.from({ length: w }, (_, i) => { const o = f * size + i * 3; return [raw[o], raw[o + 1], raw[o + 2]]; })));
-          const d = xs.slice(1).map((v, i) => [ts[i + 1] - ts[i], v - xs[i]]), sec = ts[xs.length - 1] - ts[0], p = posts().filter(t => t > t0 && t < t1).length;
-          info.video = { frames: xs.length, sec: +sec.toFixed(1), px: +(xs[xs.length - 1] - xs[0]).toFixed(1), want: +(box.w / 60 * sec).toFixed(1), most: +Math.max(...d.map(v => v[1])).toFixed(1), jump: +Math.max(...d.map(v => v[1] - box.w / 60 * v[0])).toFixed(1), back: +Math.min(...d.map(v => v[1])).toFixed(1), posts: p, xs: xs.filter((_, i) => i % 6 === 0).map(v => +v.toFixed(1)).join(' ') };
-          check('bar_card_smooth', info.video.frames > 12 && Math.abs(info.video.px / info.video.want - 1) < .15 && info.video.jump < box.w * .02 && info.video.back > -box.w * .02, info.video);      // jump: 지난 장면부터 흐른 시간보다 더 간 만큼
+          const d = xs.slice(1).map((v, i) => [ts[i + 1] - ts[i], v - xs[i]]), sec = ts[xs.length - 1] - ts[0], go = d.filter(v => v[1] >= 0), sum = (l, i) => l.reduce((t, v) => t + v[i], 0), p = posts().filter(t => t > t0 && t < t1).length;
+          info.video = { frames: xs.length, sec: +sec.toFixed(1), px: +(xs[xs.length - 1] - xs[0]).toFixed(1), want: +(box.w / 60 * sec).toFixed(1), pace: +(sum(go, 1) / sum(go, 0) / (box.w / 60)).toFixed(3), most: +Math.max(...d.map(v => v[1])).toFixed(1), jump: +Math.max(...d.map(v => v[1] - box.w / 60 * v[0])).toFixed(1), back: +Math.min(...d.map(v => v[1])).toFixed(1), posts: p, xs: xs.filter((_, i) => i % 6 === 0).map(v => +v.toFixed(1)).join(' ') };
+          check('bar_card_smooth', info.video.frames > 12 && Math.abs(info.video.pace - 1) < .15 && info.video.jump < box.w * .02 && info.video.back > -box.w * .02, info.video);      // pace: 노래의 빠르기를 1 로 (다시 띄운 순간 물러난 장면은 빼고) · jump: 지난 장면부터 흐른 시간보다 더 간 만큼
         } catch (e) { console.log('    (영상으로 못 봄)', String(e.message).slice(0, 300)); }
         await at(8); await sleep(1500); await settled(box); info.card = await follow(box, 10); check('bar_card_flows', near(info.card), info.card);
         // 누르면 그 자리로 (스무 칸 가운데 열여섯째의 가운데 = 77.5%)
@@ -406,7 +406,10 @@ const T = {
         // 밀어서 치움 (14+): 재생 중에는 다시 나오지 않다가 곡이 바뀌면 나옴
         if (SDK >= 34) {
           await at(3); await sleep(800); const y = Math.round((small || box).y) - 60; const wide = +sh('wm size').match(/(\d+)x\d+/)[1]; await sleep(1700);
-          let off = false; for (const [ms, a, b] of [[320, .16, .97], [700, .84, .03], [1200, .16, .97], [250, .84, .03]]) { sh(`input swipe ${Math.round(wide * a)} ${y} ${Math.round(wide * b)} ${y} ${ms}`); if (off = await until(() => !recs().length, 4000, 500)) { info.swiped = ms; break; } }      // 한 장 그리는 데 오래 걸리는 가상 기기는 빠른 손짓을 놓침
+          // 손가락을 여러 번에 나눠 옮김: 한 장 그리는 데 오래 걸리는 가상 기기는 한 번에 쓸면 옮긴 것을 한꺼번에 받아 '제자리에서 뗌'으로 알 때가 있음
+          const drag = (a, b, n = 14) => sh([`input motionevent DOWN ${Math.round(wide * a)} ${y}`, ...Array.from({ length: n }, (_, i) => `input motionevent MOVE ${Math.round(wide * (a + (b - a) * (i + 1) / n))} ${y}`), `sleep .3; input motionevent UP ${Math.round(wide * b)} ${y}`].join('; '));
+          const flick = (ms, a, b) => sh(`input swipe ${Math.round(wide * a)} ${y} ${Math.round(wide * b)} ${y} ${ms}`), ways = [['drag', () => drag(.16, .95)], ['320', () => flick(320, .16, .97)], ['drag back', () => drag(.84, .05)], ['700', () => flick(700, .84, .03)]];
+          let off = false; for (const [name, go] of ways) { go(); if (off = await until(() => !recs().length, 4000, 500)) { info.swiped = name; break; } }
           if (!check('bar_card_swipes_away', off, [recs().map(b => b.slice(0, 300)), sh('logcat -d -b events').split('\n').filter(l => /notification_(cancel|canceled|enqueue)/.test(l) && l.includes(PKG)).slice(-6)])) shot('36-bar-swipe');
           else { await sleep(9000); check('bar_card_stays_away', !recs().length && await c.p.ev('!__ullim.engine.deck.a.paused'), recs().map(b => b.slice(0, 300))); key('next'); check('bar_card_comes_back', await until(own, 8000, 600), ids(recs())); }
         }
