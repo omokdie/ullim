@@ -199,7 +199,7 @@ public class MainActivity extends Activity {
     @Override
     public void onPictureInPictureModeChanged(boolean in, Configuration c) {
         super.onPictureInPictureModeChanged(in, c);
-        scr.pipState(in);
+        scr.pipIs(in);
     }
     /** 안드로이드 15+: 작아지기 시작할 때 미리 작은 창 모습으로 바꿔 두면 전환이 매끄러움 */
     @Override
