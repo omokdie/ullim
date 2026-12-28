@@ -798,7 +798,33 @@ def settings(b):
     pg.keyboard.press('Escape'); time.sleep(.4); check('pc_escape_home', ev('__ullim.NAV.view') == 'home'); check('pc_no_errors', not pg.errs, pg.errs[:3]); pg.context.close()
 
 
-PARTS = {f.__name__: f for f in (gestures, sheet_motion, back_preview, pip_and_sleep, remote, song_change, song_slide, next_art, position, covered, layouts, unfold, listening, rushed, quiet, glass_look, glass_once, accents, flowing, droplet, noti_button, settings)}
+# 크롬이 '어려운 모양'으로 치는 선: 토막이 여럿이거나, 끝을 이으면 오목해지는 선. 층마다 셈
+HARD = """(() => { const NS = 'http://www.w3.org/2000/svg', memo = {};
+  const convex = d => { const p = document.createElementNS(NS, 'path'); p.setAttribute('d', d); const L = p.getTotalLength(), q = []; let s = 0;
+    for (let i = 0; i <= 96; i++) { const a = p.getPointAtLength(L * i / 96), b = q[q.length - 1]; if (!b || Math.hypot(a.x - b.x, a.y - b.y) > .01) q.push(a); }
+    for (let i = 0; i < q.length; i++) { const a = q[i], b = q[(i + 1) % q.length], c = q[(i + 2) % q.length], z = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x); if (Math.abs(z) < 2e-3) continue; if (s && Math.sign(z) !== s) return false; s = Math.sign(z); } return true; };
+  window.__hard = () => { const by = {}; for (const e of document.querySelectorAll('svg path')) {
+    if (getComputedStyle(e).stroke === 'none' || !e.closest('svg').getBoundingClientRect().width || !e.checkVisibility({ visibilityProperty: true })) continue;
+    const d = e.getAttribute('d'); if (!d || !(memo[d] ??= [d.match(/M/g).length > 1 || !convex(d)])[0]) continue;
+    const c = e.closest('.view, .player, .menu, .dialog, .pbar, .bnav, .topbar, #editBar') || document.body, k = c.id || c.className || 'body'; by[k] = (by[k] || 0) + 1; } return by; };
+})()"""
+
+def light_icons(b):
+    """어려운 선이 한 층에 여섯이면 크롬이 그 층을 통째로 무거운 방식(MSAA)으로 그림 — 안드로이드 15 ~ 17 가상 기기에서는 설정 목록이 겹쳐 그려졌음 (HANDOFF 1.5.2) → 어느 화면이든 그보다 적게, 되풀이되는 줄에는 하나도 없게"""
+    pg, cdp = page(b, 412, 915); ev = pg.evaluate; ev(HARD); most = {}
+    def see(name):
+        time.sleep(.45); r = ev('__hard()'); most[name] = r; check('light_' + name, max(r.values(), default=0) <= 4, r)
+    for v in ('home', 'fx', 'eq', 'set'): ev(f"__ullim.go('{v}')"); see(v)
+    for k in ev("__ullim.SETS.flat().map(s => s.id)"): ev(f"__ullim.go('set'); __ullim.openSet('{k}')"); see('set_' + k)
+    ev("__ullim.showPlaylist(__ullim.pls[0])"); see('list'); one = most['list'].get('viewList', 0)
+    pg.locator('#viewList .row .x').first.click(); see('song_menu'); pg.keyboard.press('Escape'); time.sleep(.4)
+    pg.locator('#plMenu').click(); see('list_menu'); pg.keyboard.press('Escape'); time.sleep(.4)
+    ev("__ullim.enterEdit()"); see('pick'); check('rows_free', ev("document.querySelectorAll('#viewList .row .grip path').length") >= 6 and most['pick'].get('viewList', 0) <= one, most['pick']); ev("__ullim.exitEdit()")
+    ev("__ullim.go('home'); __ullim.openPlayer()"); time.sleep(.4); see('player'); pg.locator('#pMore').click(); see('player_menu'); pg.keyboard.press('Escape'); time.sleep(.4)
+    for t in ('queue', 'lyr'): ev(f"__ullim.setPlayerTab('{t}')"); see('player_' + t)
+    print('  ', most, flush=True); pg.close()
+
+PARTS = {f.__name__: f for f in (gestures, sheet_motion, back_preview, pip_and_sleep, remote, song_change, song_slide, next_art, position, covered, layouts, unfold, listening, rushed, quiet, glass_look, glass_once, accents, flowing, droplet, noti_button, settings, light_icons)}
 if __name__ == '__main__':
     only = sys.argv[2:] or list(PARTS)
     with sync_playwright() as p:
