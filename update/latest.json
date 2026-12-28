@@ -1,15 +1,15 @@
 {
-  "version": "1.5.0",
-  "notes": "다시 리퀴드 글라스로(앨범 색이 비치는 두꺼운 유리) · 그라데이션 강조색 다섯 가지 · 노래와 함께 부드럽게 흐르는 재생 바 · 알림창과 위젯의 재생 버튼도 울림 아이콘 · 곡이 끝나는 순간에 누른 멈춤이 무시되던 것 고침",
+  "version": "1.5.1",
+  "notes": "물 흐르듯 흐르는 재생바(배터리 절약 중에도) · 알림창의 재생바(누르면 그 자리로) · 노래 고르는 곳과 설정의 유리 효과를 은은하게 · 설정을 묶음별로 · 재생 화면의 막대 파형 없앰",
   "windows": {
-    "url": "https://github.com/omokdie/ullim/releases/download/v1.5.0/Ullim-Setup-1.5.0.exe",
-    "sha256": "50927fff6eacb47d8e130c5b5240fb28312b66b98f4a32fc406681bed8fb4448",
-    "size": 96473785
+    "url": "https://github.com/omokdie/ullim/releases/download/v1.5.1/Ullim-Setup-1.5.1.exe",
+    "sha256": "48673b837b09267d3aec802cdc60e37d2228dcecc8355ab28932ae2101743a00",
+    "size": 96471479
   },
   "android": {
-    "url": "https://github.com/omokdie/ullim/releases/download/v1.5.0/Ullim-1.5.0.apk",
-    "sha256": "e7fb2778aa0866d76d59426f123ea4f1a5c8bd35282fa9ed566b9de333a05d3f",
-    "size": 1254348,
-    "versionCode": 14
+    "url": "https://github.com/omokdie/ullim/releases/download/v1.5.1/Ullim-1.5.1.apk",
+    "sha256": "4b49aa0acdcb91fd10c3e01972b7f535a2ffeafd791a2e07ed45c80ea0590df8",
+    "size": 1266719,
+    "versionCode": 15
   }
 }

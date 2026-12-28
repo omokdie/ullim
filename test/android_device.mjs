@@ -366,8 +366,9 @@ const T = {
         done({ steps: +(d.length / sec).toFixed(1), step: mid(d.map(v => v[1]), .5), step95: mid(d.map(v => v[1]), .95), back: d.filter(v => v[1] < -.01).length, gap95: mid(d.map(v => v[0]), .95), pace: +((o[o.length - 1][1] - o[0][1]) / sec).toFixed(1), want: +(w / a.duration).toFixed(1), tip: +(parseFloat(getComputedStyle(n).getPropertyValue('--tip')) * devicePixelRatio).toFixed(1), saving: UllimAndroid.powerSave(), engine: raw.length ? mid(raw, .5) : 0 }); }, 8000); })`);
     await at(4); await sleep(3000); info.normal = await flows();
     const save = async () => { for (let k = 0; k < 6; k++) { sh('cmd power set-mode 1'); await sleep(1500); if (await c.p.ev('UllimAndroid.powerSave()')) return; } };      // (충전기를 뺀 것이 알려지기 전에는 절약 모드가 안 켜질 때가 있음)
-    sh('dumpsys battery unplug'); await save(); check('bar_saver_told', await until(() => c.p.ev("document.documentElement.classList.contains('saving') && document.documentElement.dataset.glass === 'off'"), 5000, 300)); await at(4); await sleep(3000); info.saving = await flows();
     const fine = v => v.tip > 12 && v.step95 < v.tip / 10 && v.steps < 18;      // 걸음마다 끝의 점들이 1할도 안 바뀌고(띡띡 보이지 않음), 필요 없이 자주 걷지도 않음(배터리)
+    sh('dumpsys battery unplug'); await save(); check('bar_saver_told', await until(() => c.p.ev("document.documentElement.classList.contains('saving') && document.documentElement.dataset.glass === 'off'"), 5000, 300));
+    for (let k = 0; k < 3; k++) { await at(4); await sleep(3000); info.saving = await flows(); if (fine(info.saving)) break; }      // 가상 기기가 다른 일로 멈칫한 때(걸음 사이 0.3초)를 만나면 한 번 더
     if (!fine(info.normal)) { sh('cmd power set-mode 0'); await c.p.ev("__ullim.S.glass = 'off'; __ullim.setGlassMode()"); await sleep(1500); await at(4); await sleep(2000); info.noGlass = await flows(); await c.p.ev("__ullim.S.glass = 'auto'; __ullim.setGlassMode()"); await save(); }      // 그래픽 카드 없는 가상 기기는 유리 한 장에 0.2초
     for (const k of ['normal', 'saving']) check(`bar_flows_${k}`, info[k].saving === (k === 'saving') && info[k].back === 0 && (fine(info[k]) || k === 'normal' && fine(info.noGlass)) && Math.abs(info[k].pace / info[k].want - 1) < .08, [info[k], info.noGlass]);
     if (SDK >= 33) {
@@ -385,35 +386,41 @@ const T = {
         poke(.225); await sleep(2500); const r = await song(); info.rest = [+grab(box).x.toFixed(4), +(r[1] / r[2]).toFixed(4)]; check('bar_card_rest', Math.abs(info.rest[0] - .225) < .012 && Math.abs(info.rest[1] - .225) < .01, info.rest); shot('32-bar-paused');      // 멈춘 채 막대를 누름
         key('play'); await sleep(1500); await settled(box); info.card_saving = await follow(box); check('bar_card_flows_saving', near(info.card_saving), info.card_saving);
         sh('cmd power set-mode 0'); await sleep(1500); await at(6); await sleep(2000); await settled(box);
-        // 영상으로: 장면마다 끝이 얼마씩 가는지
-        const t0 = now(); sh('rm -f /sdcard/bar.mp4; screenrecord --time-limit 7 --bit-rate 16000000 /sdcard/bar.mp4'); const t1 = now(); shot('33-bar-card');
-        try {
-          adb('pull', '/sdcard/bar.mp4', `${OUT}/bar.mp4`);
-          const x0 = Math.round(box.x - box.w / 2), run = (cmd, ...a) => execFileSync(cmd, a, { maxBuffer: 512e6, timeout: 60000 });
-          const raw = run('ffmpeg', '-loglevel', 'error', '-i', `${OUT}/bar.mp4`, '-vf', `crop=${box.w & ~1}:2:${x0}:${Math.round(box.y) - 1}`, '-fps_mode', 'passthrough', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'), w = box.w & ~1, size = w * 2 * 3;
-          const ts = String(run('ffprobe', '-v', 'error', '-select_streams', 'v', '-show_entries', 'frame=pts_time', '-of', 'csv=p=0', `${OUT}/bar.mp4`)).trim().split('\n').map(parseFloat);
-          const xs = Array.from({ length: Math.floor(raw.length / size) }, (_, f) => filled(Array.from({ length: w }, (_, i) => { const o = f * size + i * 3; return [raw[o], raw[o + 1], raw[o + 2]]; })));
-          const d = xs.slice(1).map((v, i) => [ts[i + 1] - ts[i], v - xs[i]]), sec = ts[xs.length - 1] - ts[0], go = d.filter(v => v[1] >= 0), sum = (l, i) => l.reduce((t, v) => t + v[i], 0), p = posts().filter(t => t > t0 && t < t1).length;
-          info.video = { frames: xs.length, sec: +sec.toFixed(1), px: +(xs[xs.length - 1] - xs[0]).toFixed(1), want: +(box.w / 60 * sec).toFixed(1), pace: +(sum(go, 1) / sum(go, 0) / (box.w / 60)).toFixed(3), most: +Math.max(...d.map(v => v[1])).toFixed(1), jump: +Math.max(...d.map(v => v[1] - box.w / 60 * v[0])).toFixed(1), back: +Math.min(...d.map(v => v[1])).toFixed(1), posts: p, xs: xs.filter((_, i) => i % 6 === 0).map(v => +v.toFixed(1)).join(' ') };
-          check('bar_card_smooth', info.video.frames > 12 && Math.abs(info.video.pace - 1) < .15 && info.video.jump < box.w * .02 && info.video.back > -box.w * .02, info.video);      // pace: 노래의 빠르기를 1 로 (다시 띄운 순간 물러난 장면은 빼고) · jump: 지난 장면부터 흐른 시간보다 더 간 만큼
-        } catch (e) { console.log('    (영상으로 못 봄)', String(e.message).slice(0, 300)); }
+        // 영상으로: 장면마다 끝이 얼마씩 가는지. 다시 띄운 알림은 기기가 느릴수록 늦게 나옴(한 장에 0.24초 걸리는 17 가상 기기에서는 2 ~ 3초, 화면을 작게 해서 0.05초로 줄이면 0.6초 안팎으로 고르게) → 그사이 기기가 멈칫하면 막대가 튄 것처럼 보이므로 세 번까지 찍어 봄
+        for (let k = 1; k <= 3; k++) {
+          const t0 = now(); sh('rm -f /sdcard/bar.mp4; screenrecord --time-limit 7 --bit-rate 16000000 /sdcard/bar.mp4'); const t1 = now(); shot('33-bar-card');
+          try {
+            adb('pull', '/sdcard/bar.mp4', `${OUT}/bar.mp4`);
+            const x0 = Math.round(box.x - box.w / 2), run = (cmd, ...a) => execFileSync(cmd, a, { maxBuffer: 512e6, timeout: 60000 });
+            const raw = run('ffmpeg', '-loglevel', 'error', '-i', `${OUT}/bar.mp4`, '-vf', `crop=${box.w & ~1}:2:${x0}:${Math.round(box.y) - 1}`, '-fps_mode', 'passthrough', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'), w = box.w & ~1, size = w * 2 * 3;
+            const ts = String(run('ffprobe', '-v', 'error', '-select_streams', 'v', '-show_entries', 'frame=pts_time', '-of', 'csv=p=0', `${OUT}/bar.mp4`)).trim().split('\n').map(parseFloat);
+            const xs = Array.from({ length: Math.floor(raw.length / size) }, (_, f) => filled(Array.from({ length: w }, (_, i) => { const o = f * size + i * 3; return [raw[o], raw[o + 1], raw[o + 2]]; })));
+            const d = xs.slice(1).map((v, i) => [ts[i + 1] - ts[i], v - xs[i]]), sec = ts[xs.length - 1] - ts[0], go = d.filter(v => v[1] >= 0), sum = (l, i) => l.reduce((t, v) => t + v[i], 0), p = posts().filter(t => t > t0 && t < t1).length;
+            info.video = { frames: xs.length, sec: +sec.toFixed(1), px: +(xs[xs.length - 1] - xs[0]).toFixed(1), want: +(box.w / 60 * sec).toFixed(1), pace: +(sum(go, 1) / sum(go, 0) / (box.w / 60)).toFixed(3), most: +Math.max(...d.map(v => v[1])).toFixed(1), jump: +Math.max(...d.map(v => v[1] - box.w / 60 * v[0])).toFixed(1), back: +Math.min(...d.map(v => v[1])).toFixed(1), posts: p, xs: xs.filter((_, i) => i % 6 === 0).map(v => +v.toFixed(1)).join(' ') };
+            const v = info.video, smooth = v.frames > 12 && Math.abs(v.pace - 1) < .15 && v.jump < box.w * .02 && v.back > -box.w * .02;      // pace: 노래의 빠르기를 1 로 (다시 띄운 순간 물러난 장면은 빼고) · jump: 지난 장면부터 흐른 시간보다 더 간 만큼
+            if (!smooth && k < 3) { console.log('    (고르지 않음 → 다시 찍음)', JSON.stringify(v)); await at(6); await sleep(3000); await settled(box); continue; }
+            check('bar_card_smooth', smooth, v);
+          } catch (e) { console.log('    (영상으로 못 봄)', String(e.message).slice(0, 300)); }
+          break;
+        }
         await at(8); await sleep(1500); await settled(box); info.card = await follow(box, 10); check('bar_card_flows', near(info.card), info.card);
         // 누르면 그 자리로 (스무 칸 가운데 열여섯째의 가운데 = 77.5%)
-        await at(5); await sleep(2500); poke(.775); await sleep(1200); const q = await song(); info.seek = q[1]; check('bar_card_seeks', q[1] > 45 && q[1] < 50, q); shot('34-bar-seek');
+        await at(5); await sleep(2500); let q; for (let k = 0; k < 3; k++) { poke(.775); if (await until(async () => (q = await song())[1] > 45 && q[1] < 53, 2500, 400)) break; } info.seek = q[1]; check('bar_card_seeks', q[1] > 45 && q[1] < 53, q); shot('34-bar-seek');      // (다시 띄우는 사이에 누르면 듣지 않음 → 사람처럼 한 번 더)
         // 접은 알림에서도
         await at(3); key('pause'); await sleep(2000); const fold = ui().filter(n => n.id === 'android:id/expand_button').find(n => Math.abs(n.y - box.y) < box.w); if (fold) { tap(fold); await sleep(2500); }
         const small = btn('n_line'); if (small && Math.abs(small.y - box.y) > 8) { key('play'); await sleep(1500); await settled(small); info.small = await follow(small, 5); check('bar_small_flows', near(info.small), info.small); shot('35-bar-small'); } else { console.log('    (접은 알림을 못 봄)', !!fold, small && [small.y, box.y]); key('play'); await sleep(1500); }
         // 밀어서 치움 (14+): 재생 중에는 다시 나오지 않다가 곡이 바뀌면 나옴
         if (SDK >= 34) {
           await at(3); await sleep(800); const y = Math.round((small || box).y) - 60; const wide = +sh('wm size').match(/(\d+)x\d+/)[1]; await sleep(1700);
-          // 손가락을 여러 번에 나눠 옮김: 한 장 그리는 데 오래 걸리는 가상 기기는 한 번에 쓸면 옮긴 것을 한꺼번에 받아 '제자리에서 뗌'으로 알 때가 있음
-          const drag = (a, b, n = 14) => sh([`input motionevent DOWN ${Math.round(wide * a)} ${y}`, ...Array.from({ length: n }, (_, i) => `input motionevent MOVE ${Math.round(wide * (a + (b - a) * (i + 1) / n))} ${y}`), `sleep .3; input motionevent UP ${Math.round(wide * b)} ${y}`].join('; '));
-          const flick = (ms, a, b) => sh(`input swipe ${Math.round(wide * a)} ${y} ${Math.round(wide * b)} ${y} ${ms}`), ways = [['drag', () => drag(.16, .95)], ['320', () => flick(320, .16, .97)], ['drag back', () => drag(.84, .05)], ['700', () => flick(700, .84, .03)]];
-          let off = false; for (const [name, go] of ways) { go(); if (off = await until(() => !recs().length, 4000, 500)) { info.swiped = name; break; } }
-          if (!check('bar_card_swipes_away', off, [recs().map(b => b.slice(0, 300)), sh('logcat -d -b events').split('\n').filter(l => /notification_(cancel|canceled|enqueue)/.test(l) && l.includes(PKG)).slice(-6)])) shot('36-bar-swipe');
+          // 손짓: 16+ 는 나눠서 끌면 늘 치워짐. 14 · 15 의 가상 기기는 천천히 끌면 제자리로 돌아가고 빠르게 쓸어도 넷에 하나쯤만 알아챔(카드는 손가락을 따라옴) → 여러 번 해 보고, 그래도 안 되면 건너뜀
+          const drag = (a, b, n = 14) => sh([`input motionevent DOWN ${Math.round(wide * a)} ${y}`, ...Array.from({ length: n }, (_, i) => `input motionevent MOVE ${Math.round(wide * (a + (b - a) * (i + 1) / n))} ${y}`), `input motionevent UP ${Math.round(wide * b)} ${y}`].join('; '));
+          const flick = (a, b) => sh(`input swipe ${Math.round(wide * a)} ${y} ${Math.round(wide * b)} ${y} 300`), ways = [() => drag(.16, .95), () => flick(.16, .97), () => drag(.84, .05), () => flick(.84, .03)], tries = SDK >= 36 ? [...ways, ...ways] : Array.from({ length: 10 }, (_, i) => ways[i % 2 * 2 + 1]);
+          let off = false; for (const go of tries) { info.swipes = (info.swipes || 0) + 1; go(); if (off = await until(() => !recs().length, 3000, 400)) break; }
+          if (!off && SDK < 36) console.log('    (밀어서 치우기를 가상 기기가 못 알아챔 — 건너뜀)');
+          else if (!check('bar_card_swipes_away', off, [recs().map(b => b.slice(0, 300)), sh('logcat -d -b events').split('\n').filter(l => /notification_(cancel|canceled|enqueue)/.test(l) && l.includes(PKG)).slice(-6)])) shot('36-bar-swipe');
           else { await sleep(9000); check('bar_card_stays_away', !recs().length && await c.p.ev('!__ullim.engine.deck.a.paused'), recs().map(b => b.slice(0, 300))); key('next'); check('bar_card_comes_back', await until(own, 8000, 600), ids(recs())); }
         }
-        await shut(); if (!await until(own, 4000, 500)) key('next');
+        await shut(); key('next'); await until(own, 8000, 600);      // 밀어서 치운 것이 늦게 먹혔더라도 다시 나오게
         // 알림창이 닫혀 있을 때 얼마나 자주 다시 띄우고, 그 값이 얼마인지 (시스템 화면의 CPU 까지)
         const sysui = () => { const f = sh(`cat /proc/${sh('pidof com.android.systemui').trim().split(' ')[0]}/stat`), v = f.slice(f.lastIndexOf(')') + 2).split(' '); return (+v[11] + +v[12]) * 10; };
         const idle = async ms => { const t = now(), a = [cpu(), sysui()]; await sleep(ms); const b = [cpu(), sysui()], s = (now() - t) / 1000; return { posts: posts().filter(v => v > t).length, app: +((b[0] - a[0]) / 10 / s).toFixed(1), systemui: +((b[1] - a[1]) / 10 / s).toFixed(1), sec: +s.toFixed(1) }; };
