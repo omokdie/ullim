@@ -30,12 +30,13 @@ import android.os.SystemClock;
  *    — PlaybackState 의 기본 동작에는 그림을 넣을 자리가 없고, 덧붙인 동작(무작위 · 반복)만 우리 그림을 씀
  *  - 울림 모양(own, 안드로이드 13+): 앱이 직접 그린 알림(n_card · n_card_big). 울림 아이콘 · 앨범 색 그라데이션이 나오는 대신, 미디어 알림이 아니라서 잠금 화면 플레이어가 없음
  *    → 화면이 꺼졌거나 잠긴 동안에는 시스템 플레이어로, 잠금을 풀면 울림 모양으로 바꿔 띄움 (locked · guard). 설정 '알림창 재생 버튼'에서 늘 시스템 플레이어로 둘 수도 있음
+ *    두 모양은 알림 번호가 다름: 같은 번호로 바꿔 끼우면 시스템이 '미디어가 끝났다'고 보고 그 번호의 알림을 함께 치워 버림 (안드로이드 14 가상 기기에서 봄)
  */
 public class PlaybackService extends Service {
     static PlaybackService inst;
     static boolean stopRequested, starting;
     static final String CH = "playback", CH_OWN = "playback_own";
-    static final int NID = 7;
+    static final int NID = 7, NID_OWN = 9;      // 8 은 수면 타이머 (SleepLive)
     static final String A_TOGGLE = "kr.ullim.player.TOGGLE", A_NEXT = "kr.ullim.player.NEXT",
             A_PREV = "kr.ullim.player.PREV", A_CLOSE = "kr.ullim.player.CLOSE",
             A_SHUFFLE = "kr.ullim.player.SHUFFLE", A_REPEAT = "kr.ullim.player.REPEAT";
@@ -138,7 +139,7 @@ public class PlaybackService extends Service {
             IntentFilter f = new IntentFilter(Intent.ACTION_SCREEN_OFF);
             f.addAction(Intent.ACTION_SCREEN_ON);
             f.addAction(Intent.ACTION_USER_PRESENT);
-            registerReceiver(guard, f, Context.RECEIVER_NOT_EXPORTED);
+            registerReceiver(guard, f, Context.RECEIVER_EXPORTED);      // USER_PRESENT 는 시스템이 아니라 SystemUI 앱이 보내서 NOT_EXPORTED 로는 오지 않음. 셋 다 시스템만 보낼 수 있는 방송이라 열어 두어도 됨
             guardOn = true;
         }
     }
@@ -241,9 +242,11 @@ public class PlaybackService extends Service {
 
     void foreground() {
         try {
+            final boolean was = own;
             Notification n = build();
-            if (Build.VERSION.SDK_INT >= 29) startForeground(NID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+            if (Build.VERSION.SDK_INT >= 29) startForeground(own ? NID_OWN : NID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
             else startForeground(NID, n);
+            if (was != own) ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).cancel(own ? NID : NID_OWN);
         } catch (Exception e) { android.util.Log.w("Ullim", "재생 알림을 띄우지 못함", e); }      // 지금은 허락되지 않음 → 알림 없이 재생만
     }
 

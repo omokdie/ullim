@@ -298,11 +298,14 @@ const T = {
   /** 재생 알림의 모양 (안드로이드 13+): 잠금을 푼 동안에는 앱이 그린 울림 모양, 화면이 꺼지거나 잠기면 시스템 플레이어. 처음 재생할 때 알림 권한을 물음 */
   async card(c) {
     await launch(); await c.p.ev('__ullim.closePlayer()'); if (await c.p.ev('__ullim.engine.deck.a.paused')) key('play');
-    const rec = () => sh('dumpsys notification --noredact').split('NotificationRecord(').find(b => b.includes(`pkg=${PKG}`) && /\bid=7\b/.test(b)) || '', own = () => /channel=playback_own\b/.test(rec().slice(0, 500));
+    // 재생 알림: 7 = 시스템 플레이어, 9 = 울림 모양. 늘 하나만 떠 있어야 함
+    const recs = () => sh('dumpsys notification --noredact').split('NotificationRecord(').slice(1).filter(b => /^\S+ pkg=/.test(b) && b.slice(0, 200).includes(`pkg=${PKG} `) && /\bid=[79]\b/.test(b.slice(0, 200)));
+    const ids = l => [...new Set(l.map(b => b.match(/\bid=(\d)/)[1]))].join(), rec = () => recs()[0] || '';
+    const own = () => { const l = recs(); return ids(l) === '9' && /channel=playback_own\b/.test(l[0].slice(0, 500)); }, system = () => { const l = recs(); return ids(l) === '7' && /channel=playback\b/.test(l[0].slice(0, 500)); };
     const why = () => ({ first: rec().slice(0, 900), all: sh('dumpsys notification --noredact').split('NotificationRecord(').slice(1).map(b => b.slice(0, 130)), head: sh('dumpsys notification --noredact').slice(0, 300),
       log: sh('logcat -d -b all').split('\n').filter(l => /Ullim|NotificationService|NotifService|NotificationManager|notification_(cancel|enqueue|canceled)|RemoteViews|InflationTask|NotifContentInflater|AndroidRuntime|Bad notification/i.test(l)).slice(-25) });
     const btn = id => ui().find(n => n.id === `${PKG}:id/${id}`), open = async () => { sh('cmd statusbar expand-notifications'); await sleep(3500); }, shut = async () => { sh('cmd statusbar collapse'); await sleep(1200); };
-    if (SDK < 33) { await home(); await open(); shot('25-shade-card'); await shut(); check('card_system_before_13', !!rec() && !own(), rec().slice(0, 500)); return; }
+    if (SDK < 33) { await home(); await open(); shot('25-shade-card'); await shut(); check('card_system_before_13', system(), rec().slice(0, 500)); return; }
     const is = (name, ok) => check(name, ok, ok ? '' : why());
     is('card_own', await until(own, 8000, 600));
     await home(); await open(); shot('25-shade-card');
@@ -311,24 +314,29 @@ const T = {
     if (check('card_button', !!k, ui().map(n => n.id || n.desc || n.text).filter(Boolean).slice(0, 40))) {
       result.info.card = { play: [k.desc, k.w, k.h], system: ui().some(n => /actionPlayPause/.test(n.id)), buttons: ui().filter(n => n.id.startsWith(PKG)).map(n => n.id.split('/')[1]) };
       check('card_replaces_player', !result.info.card.system, result.info.card);
-      shot('26-shade-card-paused'); const sfl = btn('n_shuffle');
-      tap(k); check('card_plays', await until(() => c.p.ev('!__ullim.engine.deck.a.paused'), 6000)); await sleep(1500); tap(k); check('card_pauses', await until(() => c.p.ev('__ullim.engine.deck.a.paused'), 6000)); await sleep(1500);
+      shot('26-shade-card-paused');
+      tap(k); check('card_plays', await until(() => c.p.ev('!__ullim.engine.deck.a.paused'), 6000)); await sleep(1500); tap(k); check('card_pauses', await until(() => c.p.ev('__ullim.engine.deck.a.paused'), 6000)); await sleep(2500);
+      const sfl = btn('n_shuffle'), at = n => n && [n.desc, n.x, n.y, n.w, n.h];
+      if (sfl) {      // 펼쳐진 알림일 때만 보임
+        const was = await c.p.ev('__ullim.S.shuffle'); let ok = false, n = 0;
+        while (!ok && n++ < 2) { tap(sfl); ok = await until(() => c.p.ev(`__ullim.S.shuffle !== ${was}`), 6000); if (!ok) { shot('26-shade-shuffle'); console.log('    (무작위 단추가 듣지 않음)', JSON.stringify([at(sfl), at(btn('n_shuffle')), at(btn('w_play'))])); } }
+        check('card_shuffle', ok, why()); result.info.card.shuffleTaps = n; await sleep(1500); check('card_shuffle_icon', (btn('n_shuffle') || {}).desc !== sfl.desc, at(btn('n_shuffle'))); await c.p.ev(`__ullim.S.shuffle = ${was}`);
+      }
       tap(k); check('card_plays_again', await until(() => c.p.ev('!__ullim.engine.deck.a.paused'), 6000)); await sleep(1200);
-      if (sfl) { const was = await c.p.ev('__ullim.S.shuffle'); tap(sfl); check('card_shuffle', await until(() => c.p.ev(`__ullim.S.shuffle !== ${was}`), 6000)); await c.p.ev(`__ullim.S.shuffle = ${was}`); }      // 펼쳐진 알림일 때만 보임
     }
     await shut();
-    sh('input keyevent KEYCODE_SLEEP'); is('card_locked_system', await until(() => !!rec() && !own(), 8000, 600));
-    sh('input keyevent KEYCODE_WAKEUP'); await sleep(3500); if (locked()) { check('card_lockscreen_system', !own()); shot('27-lock-card'); }
+    sh('input keyevent KEYCODE_SLEEP'); is('card_locked_system', await until(system, 8000, 600));
+    sh('input keyevent KEYCODE_WAKEUP'); await sleep(3500); if (locked()) { is('card_lockscreen_system', system()); shot('27-lock-card'); }
     await wake(); is('card_unlocked_own', await until(own, 8000, 600));
-    await c.p.ev("UllimAndroid.opt('ownCard', false)"); is('card_setting_system', await until(() => !!rec() && !own(), 6000, 600)); await open(); shot('28-shade-system'); await shut();
-    await c.p.ev("UllimAndroid.opt('ownCard', true)"); is('card_setting_own', await until(own, 6000, 600));
+    await c.p.ev("UllimAndroid.opt('ownCard', false)"); is('card_setting_system', await until(system, 6000, 600)); await open(); shot('28-shade-system'); await shut();
+    await c.p.ev("UllimAndroid.opt('ownCard', true)"); is('card_setting_own', await until(own, 6000, 600)); await sleep(1500); is('card_stays', own());      // 모양을 바꾼 바로 뒤에 시스템이 치워 버리지 않는지
     // 권한이 없는 휴대폰: 켤 때가 아니라 처음 재생할 때 묻고, 그 전에는 시스템 플레이어
     c.p.close(); sh(`pm revoke ${PKG} android.permission.POST_NOTIFICATIONS`); sh(`pm clear-permission-flags ${PKG} android.permission.POST_NOTIFICATIONS user-set user-fixed`); await sleep(1500);
     await launch(); c.p = await Page.open(); await sleep(1500);
     const ask = () => ui().find(n => /permission_allow_button$/.test(n.id));
     check('card_no_ask_at_start', !ask());
     await c.p.ev('void __ullim.playIndex(0)'); const yes = await until(ask, 12000, 900); shot('29-ask');
-    if (check('card_asks_on_play', !!yes, front())) { is('card_system_until_allowed', !!rec() && !own()); tap(yes); is('card_own_after_allow', await until(own, 9000, 600)); }
+    if (check('card_asks_on_play', !!yes, front())) { is('card_system_until_allowed', system()); tap(yes); is('card_own_after_allow', await until(own, 9000, 600)); await sleep(1500); is('card_stays_after_allow', own()); }
     check('card_plays_on', await until(() => c.p.ev('!__ullim.engine.deck.a.paused'), 6000));
   },
   /** 빠른 설정 버튼 */
