@@ -207,12 +207,14 @@ final class Screen {
         inPip = on;
         a.js("window.__ullimPip && window.__ullimPip(" + on + ")");
     }
+    /** 시스템이 알려 준 참 상태: 되돌리기는 더 기다리지 않음 (느린 기기에서는 알려 준 뒤에도 몇 초 있다가 화면이 줄어들어, 그사이 되돌리면 작은 창에 앱 화면이 그대로 남음) */
+    void pipIs(boolean on) { a.main.removeCallbacks(pipBack); pipState(on); }
     /** 작은 창으로 줄어들기 시작함: 시스템은 다 줄어든 뒤에야 알려 주므로(그동안 앱 화면이 비침) 지금 작은 창 모습으로. 끝내 줄지 않았으면 되돌림 */
     private void pipSoon() {
         final int w = root.getWidth();
         pipState(true);
         a.main.removeCallbacks(pipBack);
-        pipBack = () -> { if (inPip && root.getWidth() == w) pipState(false); };
+        pipBack = () -> { if (inPip && root.getWidth() == w && !a.isInPictureInPictureMode()) pipState(false); };
         a.main.postDelayed(pipBack, 4000);
     }
     private Runnable pipBack = () -> { };
