@@ -3,7 +3,7 @@
    화면(WebView)은 개발자 도구 연결(CDP)로, 시스템 쪽은 adb 로 본다. 개발자용 시스템 그림(google_apis)이라 배포용 APK 그대로도 들여다볼 수 있다.
    준비: adb root 가 되는 기기, /sdcard/Music 에 노래 몇 곡 (test/android_songs.sh) */
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 
 const PKG = 'kr.ullim.player', OUT = process.env.OUT || 'out';
 const [APK, OLD] = process.argv.slice(2);
@@ -429,6 +429,44 @@ const T = {
       } else await shut();
     }
     sh('cmd power set-mode 0'); sh('dumpsys battery reset'); await c.p.ev("__ullim.S.repeat = 'all'"); if (!await c.p.ev('__ullim.engine.deck.a.paused')) key('play');
+  },
+  /** (실험) 다시 띄운 알림이 화면에 나오기까지: 화면을 작게 해서 한 장 그리는 시간을 줄이면 함께 줄어드는지 */
+  async lag(c) {
+    const at = s => c.p.ev(`__ullim.engine.deck.a.currentTime = ${s}`), now = () => +sh('date +%s%N') / 1e6;
+    if (SDK < 34) return;
+    await launch(); await c.p.ev("__ullim.closePlayer(); __ullim.go('home'); __ullim.S.repeat = 'one'; void __ullim.playIndex(0)"); await until(() => c.p.ev('!__ullim.engine.deck.a.paused && __ullim.engine.deck.a.currentTime > 1'), 15000);
+    await home();
+    for (const [mode, size, dens] of [['full'], ['half', '540x1200', 210], ['third', '360x800', 140], ['quarter', '270x600', 105]]) {
+      try {
+        await shut(); if (size) { sh(`wm size ${size}`); sh(`wm density ${dens}`); await sleep(6000); await wake(); await home(); }
+        key('pause'); await sleep(2500); await open(); const box = await until(() => btn('n_line'), 15000, 900); if (!check('lag_box_' + mode, !!box, ui().map(n => n.id).filter(Boolean).slice(0, 30))) { shot('60-lag-' + mode); continue; }
+        key('play'); await sleep(1500); await at(6); await sleep(5000);
+        const t0 = now(); sh('rm -f /sdcard/lag.mp4; screenrecord --time-limit 16 --bit-rate 12000000 /sdcard/lag.mp4'); const t1 = now(), s = await c.p.ev('[Date.now(), __ullim.engine.deck.a.currentTime, __ullim.engine.deck.a.duration]'); shot('60-lag-' + mode);
+        const posts = sh('logcat -d -b events -v epoch').split('\n').filter(l => /notification_enqueue/.test(l) && l.includes(`${PKG},9,`)).map(l => +l.trim().split(/\s+/)[0] * 1000).filter(t => t > t0 - 9000 && t < t1);
+        const file = `${OUT}/lag-${mode}.mp4`, run = (cmd, ...a) => execFileSync(cmd, a, { maxBuffer: 512e6, timeout: 80000 }); adb('pull', '/sdcard/lag.mp4', file); const b = readFileSync(file);
+        const vw = +String(run('ffprobe', '-v', 'error', '-select_streams', 'v', '-show_entries', 'stream=width', '-of', 'csv=p=0', file)).trim().split('\n')[0], lw = size ? +size.split('x')[0] : +sh('wm size').match(/(\d+)x\d+/)[1], z = vw / lw;
+        console.log('LAG', mode, '띄운 때', JSON.stringify(posts.map(t => Math.round(t - t0))), 'len', s[2], 'box', JSON.stringify([box.x, box.y, box.w, box.h]), 'video', vw, 'z', z.toFixed(3));
+        let wall = null, k = b.indexOf('#VV1NSC0PET1ME2#');
+        if (k >= 0) { k += 16; const off = Number(b.readBigInt64LE(k + 4)), n = Number(b.readBigUInt64LE(k + 12)); wall = Array.from({ length: n }, (_, i) => (Number(b.readBigInt64LE(k + 20 + i * 8)) + off) / 1e6); }
+        const x0 = Math.round((box.x - box.w / 2) * z), w = Math.round(box.w * z) & ~1, y = Math.round(box.y * z), wide = w * 4;      // 작은 화면에서는 넓혀서 끝을 잼
+        const raw = run('ffmpeg', '-loglevel', 'error', '-i', file, '-vf', `crop=${w}:1:${x0}:${y}:exact=1,scale=${wide}:1:flags=bilinear`, '-fps_mode', 'passthrough', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'), sz = wide * 3;
+        const xs = Array.from({ length: Math.floor(raw.length / sz) }, (_, f) => filled(Array.from({ length: wide }, (_, i) => { const o = f * sz + i * 3; return [raw[o], raw[o + 1], raw[o + 2]]; })));
+        const song0 = s[1] - (s[0] - t0) / 1000;
+        console.log('LAG', mode, '장면', xs.length, wall ? wall.length : '시각 없음');
+        const v = xs.map((x, i) => { const t = (wall && wall[i] || 0) - t0, bar = x / wide * s[2], song = (song0 + t / 1000) % s[2]; return `${Math.round(t)}:${bar.toFixed(2)}:${(song - bar).toFixed(2)}:0`; });
+        for (let i = 0; i < v.length; i += 12) console.log('LAG', mode, v.slice(i, i + 12).join('  '));
+        // 누르기: 알림이 다시 띄워지는 사이에 눌러도 듣는지 (앞 누르기로 자리가 바뀐 뒤 10초는 다시 띄우지 않으므로 그 뒤에)
+        if (SDK >= 36 && (mode === 'full' || mode === 'third')) {
+          const got = [];
+          for (let i = 0; i < 7; i++) {
+            await at(4); await sleep(11500 + Math.round(Math.random() * 3500)); const f = i % 2 ? .775 : .575; sh(`input tap ${Math.round(box.x - box.w / 2 + box.w * f)} ${Math.round(box.y)}`);
+            const ok = await until(() => c.p.ev(`Math.abs(__ullim.engine.deck.a.currentTime - ${f * 60}) < 4`), 3000, 150); got.push(ok ? 1 : 0);
+          }
+          console.log('LAG', mode, '누르기', got.join(''));
+        }
+      } catch (e) { console.log('LAG', mode, '못 잼', String(e.stack || e).slice(0, 400)); }
+    }
+    sh('wm size reset; wm density reset'); await sleep(4000); await shut(); await c.p.ev("__ullim.S.repeat = 'all'"); key('pause');
   },
   /** 빠른 설정 버튼 */
   async tiles(c) {
