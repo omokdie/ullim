@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- '울림 모양' 재생 알림 · 접었을 때 (시스템이 내주는 높이 48dp): 그림 · 제목 · 재생 · 다음 -->
+<!-- '울림 모양' 재생 알림 · 접었을 때 (시스템이 내주는 높이 48dp): 그림 · 제목 · 재생 · 다음, 맨 아래에 가는 재생 막대 (그림의 왼쪽 끝 ~ 다음 단추의 오른쪽 끝) -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@android:id/background" android:layout_width="match_parent" android:layout_height="48dp">
     <ImageView android:id="@+id/w_bg" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" android:src="@drawable/n_bg" android:tint="@color/w_bg" android:importantForAccessibility="no" />
     <LinearLayout
-        android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center_vertical" android:orientation="horizontal" android:paddingStart="4dp" android:paddingEnd="4dp">
+        android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center_vertical" android:orientation="horizontal" android:paddingStart="4dp" android:paddingEnd="4dp" android:paddingBottom="4dp">
         <ImageView
-            android:id="@+id/w_art" android:layout_width="40dp" android:layout_height="40dp"
+            android:id="@+id/w_art" android:layout_width="38dp" android:layout_height="38dp"
             android:scaleType="centerCrop" android:src="@drawable/w_noart" android:contentDescription="재생 화면 열기" />
         <LinearLayout
             android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="10dp" android:layout_marginEnd="6dp" android:layout_weight="1" android:orientation="vertical">
@@ -18,15 +18,28 @@
                 android:ellipsize="end" android:maxLines="1" android:text="@string/w_empty" android:textColor="@color/w_sub" android:textSize="12sp" android:includeFontPadding="false" />
         </LinearLayout>
         <FrameLayout
-            android:id="@+id/w_play" android:layout_width="48dp" android:layout_height="48dp"
+            android:id="@+id/w_play" android:layout_width="48dp" android:layout_height="match_parent"
             android:background="@drawable/w_press" android:contentDescription="재생">
-            <ImageView android:id="@+id/w_play_bg" android:layout_width="40dp" android:layout_height="40dp" android:layout_gravity="center" android:scaleType="fitXY" android:src="@drawable/w_pill" android:tint="@color/w_acc" android:importantForAccessibility="no" />
+            <ImageView android:id="@+id/w_play_bg" android:layout_width="38dp" android:layout_height="38dp" android:layout_gravity="center" android:scaleType="fitXY" android:src="@drawable/w_pill" android:tint="@color/w_acc" android:importantForAccessibility="no" />
             <ImageView android:id="@+id/w_play_ic" android:layout_width="24dp" android:layout_height="24dp" android:layout_gravity="center" android:src="@drawable/ic_n_play" android:tint="@color/w_on" android:importantForAccessibility="no" />
         </FrameLayout>
         <FrameLayout
-            android:id="@+id/w_next" android:layout_width="44dp" android:layout_height="48dp"
+            android:id="@+id/w_next" android:layout_width="44dp" android:layout_height="match_parent"
             android:background="@drawable/w_press" android:contentDescription="다음 곡">
             <ImageView android:id="@+id/w_next_ic" android:layout_width="22dp" android:layout_height="22dp" android:layout_gravity="center" android:src="@drawable/ic_n_next" android:tint="@color/w_text" android:importantForAccessibility="no" />
         </FrameLayout>
     </LinearLayout>
+    <FrameLayout
+        android:id="@+id/n_line" android:layout_width="match_parent" android:layout_height="3dp" android:layout_gravity="bottom" android:layout_marginStart="4dp" android:layout_marginEnd="15dp" android:layout_marginBottom="1.5dp" android:layoutDirection="ltr">
+        <ImageView android:id="@+id/n_base" android:layout_width="match_parent" android:layout_height="3dp" android:layout_gravity="center_vertical" android:scaleType="fitXY" android:importantForAccessibility="no" />
+        <LinearLayout
+            android:id="@+id/n_run1" android:layout_width="match_parent" android:layout_height="3dp" android:layout_gravity="center_vertical" android:baselineAligned="false" android:orientation="horizontal" android:weightSum="1">
+            <LinearLayout
+                android:id="@+id/n_run2" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:baselineAligned="false" android:gravity="end" android:orientation="horizontal" android:weightSum="1">
+                <ProgressBar
+                    android:id="@+id/n_run" style="@android:style/Widget.Material.ProgressBar.Horizontal" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+                    android:minWidth="0dp" android:minHeight="0dp" android:maxHeight="3dp" android:indeterminate="true" android:indeterminateOnly="false" android:indeterminateDrawable="@drawable/n_run" android:importantForAccessibility="no" />
+            </LinearLayout>
+        </LinearLayout>
+    </FrameLayout>
 </FrameLayout>

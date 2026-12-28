@@ -164,8 +164,16 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onStop() {
-        started = false;
+        started = focused = false;
         super.onStop();
+    }
+    /** 앱 화면이 맨 앞에서 손길을 받고 있는지 — 알림창을 내리거나 다른 앱 · 홈으로 가면 거짓 */
+    static boolean focused;
+    @Override
+    public void onWindowFocusChanged(boolean on) {
+        super.onWindowFocusChanged(on);
+        focused = on;
+        PlaybackService.focus(on);
     }
 
     /* ---------------- 떠 있는 작은 창 ---------------- */
