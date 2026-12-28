@@ -317,7 +317,7 @@ const T = {
       result.info.card = { play: [k.desc, k.w, k.h], system: ui().some(n => /actionPlayPause/.test(n.id)), buttons: ui().filter(n => n.id.startsWith(PKG)).map(n => n.id.split('/')[1]) };
       check('card_replaces_player', !result.info.card.system, result.info.card);
       shot('26-shade-card-paused');
-      tap(k); check('card_plays', await until(() => c.p.ev('!__ullim.engine.deck.a.paused'), 6000)); await sleep(1500); tap(k); check('card_pauses', await until(() => c.p.ev('__ullim.engine.deck.a.paused'), 6000)); await sleep(2500);
+      tap(k); check('card_plays', await until(() => c.p.ev('!__ullim.engine.deck.a.paused'), 6000)); await sleep(1500); shot('25-shade-card-playing'); tap(k); check('card_pauses', await until(() => c.p.ev('__ullim.engine.deck.a.paused'), 6000)); await sleep(2500);
       const sfl = btn('n_shuffle'), at = n => n && [n.desc, n.x, n.y, n.w, n.h];
       if (sfl) {      // 펼쳐진 알림일 때만 보임
         const was = await c.p.ev('__ullim.S.shuffle'); let ok = false, n = 0;

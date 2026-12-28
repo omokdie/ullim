@@ -7,13 +7,11 @@
 
 | 파일 | 고칠 곳 |
 |---|---|
-| `desktop/package.json` | `"version"` — Windows 앱 폴더 · README.txt 가 여기서 읽어 감 |
+| `desktop/package.json` | `"version"` — Windows 앱 폴더 · README.txt · 실행 파일 정보(`pe_patch.py`) · 설치 프로그램(`ullim.nsi`)이 여기서 읽어 감 |
 | `web/js/app.js` | `const VERSION` — 설정 화면 표시, 가사 의견의 앱 버전 |
-| `build/pe_patch.py` | `FileVersion` · `ProductVersion` · `numeric=(주, 부, 수, 0)` |
-| `build/installer/ullim.nsi` | `!define VERSION`, `VIProductVersion` |
 | `build/build_android.sh` | `VER=`, `VC=` (versionCode — **매번 1씩 올림**, 안 올리면 업데이트 설치가 안 됨) |
 
-(`build/build_installer.sh` 는 1.3.2 부터 `desktop/package.json` 에서 버전을 읽음.)
+(실행 파일 · 설치 프로그램의 버전은 1.5.0 부터 손으로 적지 않음. 빌드의 `prepare` 가 위 세 곳이 같은지 보고, 설치 시험이 '설정 > 앱'에 적히는 버전을 확인함.)
 
 ## GitHub Actions 로 빌드 · 릴리스 (1.3.2 부터 — 작업 환경에 안드로이드 SDK · NSIS · Electron 이 없어도 됨)
 

@@ -188,7 +188,8 @@ if __name__ == '__main__':
     exe, icon_png = sys.argv[1], sys.argv[2]
     data = open(exe, 'rb').read()
     pe = PE(data)
-    import os
+    import json, os
+    ver = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'desktop', 'package.json')))['version']
     big = Image.open(icon_png)
     adir = os.path.dirname(icon_png)
     src = lambda w: Image.open(os.path.join(adir, f'exe_{w}.png')) if os.path.exists(os.path.join(adir, f'exe_{w}.png')) else big
@@ -200,9 +201,9 @@ if __name__ == '__main__':
         'InternalName': 'Ullim',
         'OriginalFilename': 'Ullim.exe',
         'LegalCopyright': '울림 · Electron(MIT) 기반',
-        'FileVersion': '1.5.0',
-        'ProductVersion': '1.5.0',
-    }, numeric=(1, 4, 0, 0))
+        'FileVersion': ver,
+        'ProductVersion': ver,
+    }, numeric=(*map(int, ver.split('.')), 0))
     pe.checksum()
     open(exe, 'wb').write(pe.d)
     print('patched icons:', n)

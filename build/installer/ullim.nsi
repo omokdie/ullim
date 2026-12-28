@@ -5,13 +5,15 @@ SetCompressor /SOLID lzma
 SetCompressorDictSize 64
 
 !define APPNAME   "울림"
-!define VERSION   "1.4.0"
 !define PUBLISHER "Ullim"
 !define EXE       "Ullim.exe"
 !define AUMID     "kr.ullim.player"
 !define REGAPP    "Software\Ullim"
 !define UNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Ullim"
 !define PROGID    "Ullim.Audio"
+!ifndef VERSION
+  !error "버전이 없어요: build/build_installer.sh 로 만들어 주세요 (desktop/package.json 의 버전을 -DVERSION 으로 넘겨 줌)"
+!endif
 !ifndef SRC
   !define SRC "../win/Ullim"
 !endif
@@ -31,7 +33,7 @@ BrandingText "${APPNAME} ${VERSION}"
 ShowInstDetails nevershow
 ShowUninstDetails nevershow
 
-VIProductVersion "1.4.0.0"
+VIProductVersion "${VERSION}.0"
 VIAddVersionKey /LANG=1042 "ProductName" "${APPNAME}"
 VIAddVersionKey /LANG=1042 "FileDescription" "${APPNAME} 설치 프로그램"
 VIAddVersionKey /LANG=1042 "CompanyName" "${PUBLISHER}"
