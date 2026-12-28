@@ -118,19 +118,23 @@ async function expand(paths) {
   return out;
 }
 
-/* ---------- 작업 표시줄 미리보기 버튼 ---------- */
-const tbIcon = n => { try { return nativeImage.createFromPath(path.join(ASSETS, `tb_${n}.png`)); } catch (e) { return nativeImage.createEmpty(); } };
-let tbState = '';
+/* ---------- 작업 표시줄 미리보기 버튼 ----------
+   재생 중에는 앱 안과 같은 울림 아이콘. 작업 표시줄이 밝으면 짙은 그림(_l) — 앱의 테마가 아니라 Windows 모드를 따름 */
+const tbLight = () => !nativeTheme.shouldUseDarkColorsForSystemIntegratedUI;
+const tbIcon = n => { try { return nativeImage.createFromPath(path.join(ASSETS, `tb_${n}${tbLight() ? '_l' : ''}.png`)); } catch (e) { return nativeImage.createEmpty(); } };
+let tbState = '', tbInfo = {};
+nativeTheme.on('updated', () => updateThumbar(tbInfo));
 function send(cmd, arg) { if (win && !win.isDestroyed()) win.webContents.send('command', cmd, arg); }
 function updateThumbar(info) {
-  if (process.platform !== 'win32' || !win) return;
-  const key = `${!!info.hasTrack}:${!!info.playing}`;
+  tbInfo = info;
+  if (process.platform !== 'win32' || !win || win.isDestroyed()) return;
+  const key = `${!!info.hasTrack}:${!!info.playing}:${tbLight()}`;
   if (key === tbState) return;
   tbState = key;
   if (!info.hasTrack) { win.setThumbarButtons([]); return; }
   win.setThumbarButtons([
     { tooltip: '이전 곡', icon: tbIcon('prev'), click: () => send('prev') },
-    { tooltip: info.playing ? '일시정지' : '재생', icon: tbIcon(info.playing ? 'pause' : 'play'), click: () => send('toggle') },
+    { tooltip: info.playing ? '일시정지' : '재생', icon: tbIcon(info.playing ? 'ullim' : 'play'), click: () => send('toggle') },
     { tooltip: '다음 곡', icon: tbIcon('next'), click: () => send('next') },
   ]);
 }

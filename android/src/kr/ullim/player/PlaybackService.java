@@ -241,13 +241,13 @@ public class PlaybackService extends Service {
     String repeatLabel() { return "one".equals(repeat) ? "한 곡 반복 중" : "off".equals(repeat) ? "반복 안 함" : "전체 반복 중"; }
 
     void foreground() {
+        final boolean was = own;
         try {
-            final boolean was = own;
             Notification n = build();
             if (Build.VERSION.SDK_INT >= 29) startForeground(own ? NID_OWN : NID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
             else startForeground(NID, n);
             if (was != own) ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).cancel(own ? NID : NID_OWN);
-        } catch (Exception e) { android.util.Log.w("Ullim", "재생 알림을 띄우지 못함", e); }      // 지금은 허락되지 않음 → 알림 없이 재생만
+        } catch (Exception e) { own = was; android.util.Log.w("Ullim", "재생 알림을 띄우지 못함", e); }      // 지금은 허락되지 않음 → 알림 없이 재생만
     }
 
     PendingIntent openApp(int code) {

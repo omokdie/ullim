@@ -264,7 +264,7 @@ function memHint() {
   }, wait);
 }
 engine.addEventListener('chain', () => { memHint(); renderOutput(); });
-const P = { index: -1, xf: null, errors: 0, sleepAt: 0, sleepTimer: 0, sleepFading: false, artUrl: null, artBlob: null, dragging: false, pDragging: false, lastSave: 0, lastReal: null, noted: null, ready: 0, seekAt: 0, selfPause: -1e9 };
+const P = { index: -1, xf: null, errors: 0, sleepAt: 0, sleepTimer: 0, sleepFading: false, artUrl: null, artBlob: null, dragging: false, pDragging: false, lastSave: 0, lastReal: null, noted: null, ready: 0, seekAt: 0, selfPause: -1e9, hold: false };
 const isPlaying = () => P.index >= 0 && !engine.deck.a.paused;
 /** 앱이 스스로 멈추거나 곡을 바꾼다는 표시 — 그 밖의 'pause' 는 바깥(다른 앱 · 시스템)이 멈춘 것으로 센다 */
 const selfPause = () => { P.selfPause = performance.now(); };
@@ -360,7 +360,7 @@ function startCodec(deck, t, url) {
 
 async function playIndex(i, { autoplay = true, startAt = 0 } = {}) {
   if (i < 0 || i >= list.length) return;
-  endCrossfade();
+  endCrossfade(); P.hold = false;
   const deck = engine.deck, t = list[i];
   engine.resetGain(deck, 1);
   revokeBlob(deck);
@@ -473,11 +473,14 @@ function onEnded() {
     if (n == null || S.repeat === 'one') onPlayState(); else playIndex(n, { autoplay: false });
     return;
   }
-  if (S.repeat === 'one') { engine.deck.a.currentTime = 0; doPlay(); return; }
+  const hold = P.hold; P.hold = false;
+  if (S.repeat === 'one') { engine.deck.a.currentTime = 0; if (hold) onPlayState(); else doPlay(); return; }
   const n = nextIndex(true);
   if (n == null) { onPlayState(); return; }
-  playIndex(n);
+  playIndex(n, { autoplay: !hold });
 }
+/** 곡은 다 끝났는데 'ended' 가 아직 오지 않은 짧은 사이. 단추 · 알림은 아직 '재생 중'이므로 여기서 누른 것은 '멈춤' → 다음 곡을 준비만 해 두고 멈춤 (P.hold) */
+const ending = () => engine.deck.a.ended && document.body.classList.contains('playing');
 function togglePlay() {
   if (P.index < 0) {
     adoptShown();                                 // 아직 아무 곡도 안 틀었으면 보고 있는 플레이리스트를 재생
@@ -486,10 +489,11 @@ function togglePlay() {
   }
   const a = engine.deck.a;
   if (!a.getAttribute('src')) { playIndex(P.index); return; }
+  if (ending()) { P.hold = !P.hold; return; }
   if (a.paused) doPlay(); else { endCrossfade(); selfPause(); a.pause(); }
 }
-function play() { if (P.index < 0 || engine.deck.a.paused) togglePlay(); }
-function pause() { if (isPlaying()) { endCrossfade(); selfPause(); engine.deck.a.pause(); } }
+function play() { if (ending()) P.hold = false; else if (P.index < 0 || engine.deck.a.paused) togglePlay(); }
+function pause() { if (ending()) P.hold = true; else if (isPlaying()) { endCrossfade(); selfPause(); engine.deck.a.pause(); } }
 function next() { if (P.index < 0) adoptShown(); P.dir = 1; const n = nextIndex(false); if (n != null) playIndex(n); }
 function prev() {
   if (P.index < 0) adoptShown();   // 아직 아무 곡도 안 틀었으면 보고 있는 플레이리스트에서

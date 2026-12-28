@@ -307,6 +307,8 @@ const T = {
     const btn = id => ui().find(n => n.id === `${PKG}:id/${id}`), open = async () => { sh('cmd statusbar expand-notifications'); await sleep(3500); }, shut = async () => { sh('cmd statusbar collapse'); await sleep(1200); };
     if (SDK < 33) { await home(); await open(); shot('25-shade-card'); await shut(); check('card_system_before_13', system(), rec().slice(0, 500)); return; }
     const is = (name, ok) => check(name, ok, ok ? '' : why());
+    // 시스템 플레이어가 정말 보이는지: SystemUI 가 지금 곡의 제목을 쓰고 있음 (물결 막대가 움직이면 화면을 못 읽으므로 멈춘 채로)
+    const seen = async () => { const t = await c.p.ev('__ullim.engine.deck.track.title'); return ui().some(n => n.pkg === 'com.android.systemui' && (n.text === t || n.desc.includes(t))); };
     is('card_own', await until(own, 8000, 600));
     await home(); await open(); shot('25-shade-card');
     key('pause'); await sleep(2500);                     // 흐르는 시간 글자가 멈춰야 화면을 읽을 수 있음 (uiautomator 는 1초 동안 잠잠하기를 기다림)
@@ -325,10 +327,11 @@ const T = {
       tap(k); check('card_plays_again', await until(() => c.p.ev('!__ullim.engine.deck.a.paused'), 6000)); await sleep(1200);
     }
     await shut();
-    sh('input keyevent KEYCODE_SLEEP'); is('card_locked_system', await until(system, 8000, 600));
-    sh('input keyevent KEYCODE_WAKEUP'); await sleep(3500); if (locked()) { is('card_lockscreen_system', system()); shot('27-lock-card'); }
+    key('pause'); await sleep(800); sh('input keyevent KEYCODE_SLEEP'); is('card_locked_system', await until(system, 8000, 600));
+    sh('input keyevent KEYCODE_WAKEUP'); await sleep(3500); if (locked()) { is('card_lockscreen_system', system()); check('card_lockscreen_player', await until(seen, 6000, 700), ui().map(n => n.text || n.desc).filter(Boolean).slice(0, 30)); shot('27-lock-card'); }
     await wake(); is('card_unlocked_own', await until(own, 8000, 600));
-    await c.p.ev("UllimAndroid.opt('ownCard', false)"); is('card_setting_system', await until(system, 6000, 600)); await open(); shot('28-shade-system'); await shut();
+    await c.p.ev("UllimAndroid.opt('ownCard', false)"); is('card_setting_system', await until(system, 6000, 600)); await open();
+    check('card_system_player', await until(seen, 12000, 900), ui().map(n => n.text || n.desc).filter(Boolean).slice(0, 40)); shot('28-shade-system'); await shut(); key('play');
     await c.p.ev("UllimAndroid.opt('ownCard', true)"); is('card_setting_own', await until(own, 6000, 600)); await sleep(1500); is('card_stays', own());      // 모양을 바꾼 바로 뒤에 시스템이 치워 버리지 않는지
     // 권한이 없는 휴대폰: 켤 때가 아니라 처음 재생할 때 묻고, 그 전에는 시스템 플레이어
     c.p.close(); sh(`pm revoke ${PKG} android.permission.POST_NOTIFICATIONS`); sh(`pm clear-permission-flags ${PKG} android.permission.POST_NOTIFICATIONS user-set user-fixed`); await sleep(1500);

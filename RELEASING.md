@@ -99,7 +99,8 @@ xvfb-run -a node test/electron_update_test.js <electron> build/desktop-app     #
 xvfb-run -a node test/electron_theme_test.js <electron> build/desktop-app      # 테마에 맞춰 창 아이콘(흰/검은 바탕) · 창 바탕색
 xvfb-run -a node test/electron_codec_test.js <electron> build/desktop-app      # 코덱 엔진을 app:// 로 (먼저 /tmp/codec 에 a.dsf · a.wv · a_alac.m4a)
 xvfb-run -a node test/electron_window_test.js <electron> build/desktop-app     # (1.4.0) 최소화 · 숨김이면 그리기 쉼 · 미니 창 · 작업 표시줄 · Windows 강조 색
-python3 test/ui_motion_test.py                 # (1.4.0) 재생 화면 끌기 · 뒤로 가기 미리 보기 · 물결 막대 · 위젯 색 · 기기별 설정 · 이어 하기 (가짜 안드로이드 · PC)
+python3 test/ui_motion_test.py                 # (1.4.0) 재생 화면 끌기 · 뒤로 가기 미리 보기 · 물결 막대 · 위젯 색 · 기기별 설정 · 이어 하기, (1.5.0) 유리 · 그라데이션 · 흐르는 재생 바 · 유리알 · 알림 모양 설정
+                                               #   일부만: python3 test/ui_motion_test.py 8766 flowing glass_look …
 bash test/wine_installer_test.sh dist/Ullim-Setup-<이전>.exe dist/Ullim-Setup-<새>.exe   # 설치 프로그램: 덮어 설치(업데이트) · 빠진 부품 지움 · 크기 기록 · 제거 (wine)
 xvfb-run -a <electron> --no-sandbox test/mem_driver.js build/desktop-app /tmp/memlib   # (선택) 장면별 메모리 — 개발자 도구 없이 · --gc · --dump
 xvfb-run -a <electron> --no-sandbox test/cpu_probe.js build/desktop-app phone          # (선택) 재생 중 CPU (발열 비교)
@@ -108,7 +109,7 @@ xvfb-run -a <electron> --no-sandbox test/cpu_probe.js build/desktop-app phone   
 ### 가상 기기 (1.4.0 부터 — 진짜 APK 를 깔아 봄: `test/**` 는 안드로이드 17 ~ 12 여섯 판, `build/**` 는 17 · 14)
 
 `build/**` · `test/**` 브랜치에 push 하면 `.github/workflows/android-test.yml` 이 GitHub 의 에뮬레이터(KVM)에서 `test/android_device.mjs` 를 돌린다:
-처음 켜기 · 재생 · 백그라운드(안드로이드 17 의 소리 규칙을 켠 채) · 잠금 화면 · 수면 타이머 실시간 정보 · 빠른 설정 · 위젯(앱을 죽인 뒤 다시 누르기까지) ·
+처음 켜기 · 재생 · 백그라운드(안드로이드 17 의 소리 규칙을 켠 채) · 잠금 화면 · 재생 알림의 두 모양(1.5.0: 단추 누르기 · 잠그고 풀기 · 권한 묻기) · 수면 타이머 실시간 정보 · 빠른 설정 · 위젯(앱을 죽인 뒤 다시 누르기까지) ·
 떠 있는 창 · 뒤로 가기 미리 보기 · 밝기/돌리기/펼치기/글자 크기/배경 색 바꾸기 · 자판 · 지난 버전과 CPU 견주기.
 - 화면(WebView)은 개발자 도구 연결로, 시스템 쪽은 adb 로 본다. 일부만 돌리려면 `test/android_parts` 에 `widget,pip` 처럼 적어 push (다 보고 나면 지울 것).
 - 그림은 실행의 Artifacts(`android-<API>`)와 로그에 모두 남는다. Artifacts 저장소가 막힌 작업 환경에서는 로그에서 꺼냄:
